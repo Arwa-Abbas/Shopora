@@ -1,0 +1,57 @@
+# Implementation plan
+
+The supplied blueprint is the source of truth. Work proceeds as runnable increments; later folders are added only when their phase starts.
+
+## Phase 1 - bootstrap (implemented; native runtime verification pending)
+
+- [x] Root Python package and `backend/`, `frontend/`, `agentic/` packages.
+- [x] FastAPI liveness and database-aware readiness endpoints.
+- [x] Next.js chat dashboard with the muted aubergine reference palette, light/dark switch, icon rail, collapsible dated chat history, responsive composer, Settings page, and chat-only trace rail.
+- [x] Local PostgreSQL support without an extension requirement in Phase 1.
+- [x] Initial Alembic migration and idempotent development seed.
+- [x] LangGraph bootstrap workflow with typed state.
+- [x] Backend smoke tests and live status in the trace rail; agent event data arrives with the chat workflow in Phase 5.
+- [x] Browser-local conversation history for the preview; database-backed sessions and account isolation remain in Phase 8.
+- [ ] Validate the complete native PostgreSQL/API/frontend flow on the target machine.
+
+Exit proof: local PostgreSQL, FastAPI, and Next.js start; the browser reports API readiness.
+
+## Phase 2 - schema and Amazon Fashion ingestion
+
+Design relational products, images, reviews, users, missions, cart and saved-item tables. Add streaming/batched JSONL loaders, restart checkpoints, upserts, orphan reports, quality statistics and a small catalog seed. Full ingestion remains a separate explicit command.
+
+## Phase 3 - catalog search
+
+Add deterministic product filters, PostgreSQL full-text search, catalog/review REST endpoints, and a data-backed Discover interface.
+
+## Phase 4 - embeddings and hybrid retrieval
+
+Version a CPU-friendly Sentence Transformers model, store vectors in pgvector, and evaluate lexical/vector/hybrid retrieval.
+
+## Phase 5 - baseline agent workflow
+
+Add provider abstraction, structured outputs, Router/Catalog/Response agents, conditional LangGraph routing, chat sessions, checkpoints and real trace events.
+
+## Phase 6 - budget, review and recommendations
+
+Add deterministic budget logic and scoring plus evidence-grounded review and recommendation agents.
+
+## Phase 7 - MCP
+
+Expose bounded tools through an MCP server that delegates to the same backend service layer used by REST.
+
+## Phase 8 - missions, memory and approval-gated cart
+
+Persist explicit preferences, sessions and missions. Add LangGraph interrupt/resume and server-enforced prepare/confirm cart mutations.
+
+## Phase 9 - comparison, traces and polish
+
+Add comparison workflows, SSE trace UI, complete data states, accessibility and responsive behavior.
+
+## Phase 10 - evaluation and release
+
+Measure routing, retrieval, recommendation constraints, memory, cart safety and latency; freeze dependencies and document reproducible demos.
+
+## Phase 11 - optional visual search
+
+Only after the text system passes acceptance criteria, evaluate image coverage and add CLIP-like retrieval if useful.
