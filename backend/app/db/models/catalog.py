@@ -1,0 +1,65 @@
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.app.db.base import Base
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    parent_asin: Mapped[str] = mapped_column(String(20), primary_key=True)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    main_category: Mapped[str | None] = mapped_column(String(200))
+    store: Mapped[str | None] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text)
+    features: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
+    categories: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    historical_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    average_rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
+    rating_number: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(30), nullable=False, default="amazon_fashion_2023")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    images: Mapped[list["ProductImage"]] = relationship(
+        back_populates="product", cascade="all, delete-orphan"
+    )
+
+
+class ProductImage(Base):
+    __tablename__ = "product_images"
+
+    parent_asin: Mapped[str] = mapped_column(
+        ForeignKey("products.parent_asin", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    variant: Mapped[str | None] = mapped_column(String(40))
+    thumb_url: Mapped[str | None] = mapped_column(Text)
+    large_url: Mapped[str | None] = mapped_column(Text)
+    hi_res_url: Mapped[str | None] = mapped_column(Text)
+
+    product: Mapped[Product] = relationship(back_populates="images")
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    parent_asin: Mapped[str] = mapped_column(
+        ForeignKey("products.parent_asin", ondelete="CASCADE"), nullable=False, index=True
+    )
+    asin: Mapped[str | None] = mapped_column(String(20))
+    source_user_id: Mapped[str | None] = mapped_column(String(50))
+    rating: Mapped[Decimal] = mapped_column(Numeric(3, 2), nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str | None] = mapped_column(Text)
+    review_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    helpful_vote: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    verified_purchase: Mapped[bool | None] = mapped_column(Boolean)
+    images: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)

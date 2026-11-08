@@ -16,9 +16,17 @@ The supplied blueprint is the source of truth. Work proceeds as runnable increme
 
 Exit proof: local PostgreSQL, FastAPI, and Next.js start; the browser reports API readiness.
 
-## Phase 2 - schema and Amazon Fashion ingestion
+## Phase 2 - schema and Amazon Fashion ingestion (implemented; full import optional)
 
-Design relational products, images, reviews, users, missions, cart and saved-item tables. Add streaming/batched JSONL loaders, restart checkpoints, upserts, orphan reports, quality statistics and a small catalog seed. Full ingestion remains a separate explicit command.
+- [x] Relational products, images, reviews, users, missions, cart and saved-item tables with foreign keys.
+- [x] Streaming/batched JSONL metadata and review loader joined on `parent_asin`.
+- [x] Transactional byte-offset checkpoints and restart option; idempotent product/review upserts.
+- [x] Invalid-row, missing-price/image and orphan-review counts, plus a JSON report option.
+- [x] Three clearly marked demo products in the idempotent seed.
+- [x] Local PostgreSQL migration, seed, 600 metadata rows, resume check, and rollback-only review/orphan check.
+- [ ] Full 2.5 GB dataset import; run explicitly when the local database has enough space and time.
+
+Exit proof for code: migration has no model drift, parser tests pass, a second import resumes from the saved offset, and orphan reviews are counted without breaking the foreign key.
 
 ## Phase 3 - catalog search
 

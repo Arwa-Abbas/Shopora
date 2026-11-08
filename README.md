@@ -1,27 +1,66 @@
 # Shopora
 
-Shopora is an agentic fashion shopping assistant. Phase 1 provides a local FastAPI backend, Next.js frontend, PostgreSQL schema and seed, and a small executable LangGraph readiness check. The product catalog and reviews will be loaded in Phase 2.
+**An agentic fashion shopping assistant, built one runnable phase at a time.**
 
-## Prerequisites on Windows
+Shopora is designed to help people find and compare fashion products using a catalog grounded in the Amazon Reviews 2023 Fashion dataset. The application pairs a Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph workflows. It runs locally without Docker.
 
-- Python 3.12 or 3.13
-- Node.js 22 or newer and npm
-- PostgreSQL 16 installed locally, with its Windows service running
-- Git
+> **Current scope:** The dashboard and database foundation are implemented. Product ingestion is available; catalog search, live chat agents, and account features are planned for later phases. Dataset prices are historical observations, not current offers or inventory.
 
-Install PostgreSQL from the [official Windows download page](https://www.postgresql.org/download/windows/). During setup, remember the `postgres` administrator password and keep port `5432`. If `psql` is not on PATH, run `set "PATH=C:\Program Files\PostgreSQL\16\bin;%PATH%"` in each Command Prompt that uses it (adjust `16` to your installed version).
+## Features and status
 
-## First-time setup (Windows Command Prompt)
+| Area | Available now | Planned |
+| --- | --- | --- |
+| Dashboard | Chat preview, collapsible navigation and conversation history, Settings, light/dark mode, chat-only agent trace panel | Data-backed shopping flows |
+| API | FastAPI health/readiness endpoint and API docs | Catalog, reviews, chat, missions, cart endpoints |
+| Data | PostgreSQL schema, migrations, demo seed, streaming Amazon Fashion metadata/review import | Search indexes, embeddings, evaluation data |
+| Agents | Typed LangGraph bootstrap workflow | Routed shopping agents, tools, memory, and trace events |
 
-Open **Command Prompt** in the repository root. If an earlier Shopora Docker database is using port 5432, stop it first with `docker stop shopora-db-1` before starting the local PostgreSQL service.
+The chat UI is currently a preview. It saves conversations in the browser; it does not generate product recommendations yet.
 
-Create the database user and database. The first command prompts for the `postgres` password chosen at installation:
+## Stack and repository layout
 
-```bat
-psql -h localhost -U postgres -d postgres
+- **Frontend:** Next.js, React, TypeScript
+- **Backend:** Python, FastAPI, SQLAlchemy, Alembic
+- **Agents:** LangChain and LangGraph where orchestration is needed
+- **Database:** local PostgreSQL; pgvector is planned for Phase 4
+
+```text
+Shopora/
+├── agentic/                 # Graph state and workflows
+├── backend/
+│   ├── app/                 # API, configuration, models, migrations, seed
+│   ├── pipelines/           # Ingestion, preprocessing, indexing
+│   └── tests/
+├── database/                # Database notes
+├── docs/                    # Architecture and implementation plan
+├── frontend/                # Next.js application
+├── .env.example             # Safe configuration template
+├── pyproject.toml
+└── README.md
 ```
 
-In the `psql` prompt, run these SQL statements separately:
+`dataset/`, `tmp/`, `.env`, `.venv/`, installed packages, and generated output stay local and are excluded by `.gitignore`.
+
+## Local setup (Windows Command Prompt)
+
+### 1. Install prerequisites
+
+- Python 3.12 or 3.13
+- Node.js 22 or newer, with npm
+- PostgreSQL 16 or 17 installed locally and running
+- Git
+
+Use **Command Prompt (`cmd.exe`)** from the repository root for the commands below. If `psql` is not on PATH, use its full path, such as `"C:\Program Files\PostgreSQL\17\bin\psql.exe"`. PostgreSQL's port may be `5432` or a custom value such as `5433`.
+
+### 2. Create the Shopora database
+
+Connect as the PostgreSQL administrator using the password you chose when installing PostgreSQL. Replace `5432` with your server's port:
+
+```bat
+psql -h localhost -p 5432 -U postgres -d postgres
+```
+
+At the `postgres=#` prompt, run these statements separately:
 
 ```sql
 CREATE ROLE shopora WITH LOGIN PASSWORD 'shopora_dev';
@@ -29,34 +68,46 @@ CREATE DATABASE shopora OWNER shopora;
 \q
 ```
 
-Copy the environment template and change its development password if you chose a different one:
+This creates a separate development user. It does not change the `postgres` account. If the role or database already exists, skip its `CREATE` statement. If connecting to `postgres` fails because that database does not exist, connect with `-d template1` and run the same SQL there.
+
+### 3. Configure environment and install dependencies
 
 ```bat
 copy .env.example .env
-```
-
-Install the backend dependencies and prepare the schema and seed:
-
-```bat
 python -m venv .venv
 .venv\Scripts\activate.bat
 python -m pip install -e ".[dev]"
-alembic -c backend\alembic.ini upgrade head
+```
+
+Edit **only your local `.env`** so `DATABASE_URL` uses the correct PostgreSQL port and the `shopora` role password. For a server on port `5433`:
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://shopora:shopora_dev@localhost:5433/shopora
+```
+
+Keep `.env` out of Git. `.env.example` remains a generic template for new clones.
+
+### 4. Apply schema and seed
+
+From the repository root with the virtual environment active:
+
+```bat
+python -m alembic -c backend\alembic.ini upgrade head
 python -m backend.app.db.seed
 ```
 
-The seed is repeatable. Phase 1 stores only two system metadata rows, so the catalog is still empty.
+The seed is safe to rerun. It adds system metadata and three clearly marked demo products without prices. Raw dataset import is a separate step.
 
-## Start the application
+### 5. Start backend and frontend
 
-In Command Prompt 1, from the repository root:
+In **Command Prompt 1**, from the repository root:
 
 ```bat
 .venv\Scripts\activate.bat
-uvicorn backend.app.main:app --reload --port 8000
+python -m uvicorn backend.app.main:app --reload --port 8000
 ```
 
-In Command Prompt 2, from the repository root:
+In **Command Prompt 2**, from the repository root:
 
 ```bat
 cd frontend
@@ -64,22 +115,11 @@ npm ci
 npm run dev
 ```
 
-Open the dashboard at <http://localhost:3000> and the API readiness endpoint at <http://localhost:8000/api/health>. API documentation is at <http://localhost:8000/docs>.
+Open [Shopora](http://localhost:3000), the [API readiness endpoint](http://localhost:8000/api/health), or the [interactive API docs](http://localhost:8000/docs). The dashboard can load without a dataset, but the backend health indicator needs a working database connection.
 
-## Inspect PostgreSQL
+## Amazon Fashion dataset and import
 
-Run these commands in another Command Prompt (the password is `shopora_dev` unless you changed it):
-
-```bat
-psql -h localhost -U shopora -d shopora -c "SELECT version_num FROM alembic_version;"
-psql -h localhost -U shopora -d shopora -c "SELECT key, value FROM system_metadata ORDER BY key;"
-```
-
-To explore interactively, run `psql -h localhost -U shopora -d shopora`, then `\dt` to list tables and `\q` to exit. If connection is refused, confirm the PostgreSQL Windows service is running and port 5432 is available.
-
-## Dataset for Phase 2
-
-The raw Amazon Fashion dataset is not required to run Phase 1. When Phase 2 begins, download the two files into the ignored `dataset/` folder:
+The importer reads **two separate JSONL files** from the [Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023). Download them into the ignored `dataset/` directory if they are not already present:
 
 ```bat
 mkdir dataset
@@ -87,13 +127,39 @@ curl.exe -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/res
 curl.exe -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/main/raw/review_categories/Amazon_Fashion.jsonl?download=true" -o "dataset\Amazon_Fashion.jsonl"
 ```
 
-These large files are ignored by Git. Phase 2 will add separate streaming ingestion commands; placing the files in `dataset/` does not import them.
+| Stage | Input file | Destination |
+| --- | --- | --- |
+| Metadata | `meta_Amazon_Fashion.jsonl` | `products`, `product_images` |
+| Reviews | `Amazon_Fashion.jsonl` | `reviews`, linked to products by `parent_asin` |
 
-## Verification
+**Run metadata to completion before reviews.** In Command Prompt from the repository root, with the virtual environment active:
+
+```bat
+python -m backend.pipelines.ingestion.amazon_fashion --stage metadata
+python -m backend.pipelines.ingestion.amazon_fashion --stage reviews --report data\evaluation\results\review-ingestion.json
+```
+
+Wait for `"complete": true` after each stage. The importer commits batches of 500 lines with a byte-offset checkpoint; rerunning the same command resumes after the last committed batch. Use `--limit 500` for a small metadata trial or `--batch-size 100` to change batch size. If the source file has changed, `--restart-stage` rereads it from the start with idempotent upserts. Reviews without a matching product are counted as orphans and skipped; the report also records invalid rows and missing metadata fields. The full import can take substantial time and disk space. It never runs during API startup.
+
+## Check the database
+
+Use the port from your `.env` in each `psql` command. These examples use **5433**:
+
+```bat
+psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT version_num FROM alembic_version;"
+psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT stage, line_number, next_offset, source_size, stats->>'invalid' AS invalid, stats->>'orphaned' AS orphaned FROM ingestion_checkpoints ORDER BY stage;"
+psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT source, count(*) FROM products GROUP BY source;"
+psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT count(*) AS reviews FROM reviews;"
+```
+
+For a completed stage, `next_offset` equals `source_size`. Use `psql -h localhost -p 5433 -U shopora -d shopora` for an interactive session; `\dt` lists tables and `\q` exits. A Command Prompt import already running when `.env` changes keeps its original connection until restarted.
+
+## Verify the project
 
 From the repository root with the virtual environment active:
 
 ```bat
+python -m alembic -c backend\alembic.ini check
 python -m pytest
 python -m ruff check backend agentic
 ```
@@ -105,21 +171,20 @@ npm run lint
 npm run build
 ```
 
-## Repository and phase status
+## Roadmap
 
-The tracked source lives in `backend/`, `frontend/`, `agentic/`, `database/`, and `docs/`, alongside root configuration files. `tmp/`, `dataset/`, `.venv/`, `.env`, installed packages, generated builds, and local database files are ignored. Offline ingestion, preprocessing, and indexing belong in `backend/pipelines/`.
+Checked items describe code in this repository. Data import completion is tracked separately because it runs on each developer's local database.
 
-- [~] Phase 0: core conventions and setup documented; backlog and user stories remain.
-- [~] Phase 1: code, migrations, seed, tests, and frontend build complete; local PostgreSQL runtime check remains.
-- [ ] Phase 2: product/review schema and streaming ingestion.
-- [ ] Phase 3: catalog search and Discover UI.
-- [ ] Phase 4: embeddings, pgvector, and hybrid retrieval.
-- [ ] Phase 5: chat, router, catalog/response agents, and traces.
-- [ ] Phase 6: budget, review, and recommendation agents.
-- [ ] Phase 7: MCP tools.
-- [ ] Phase 8: missions, memory, and approval-gated cart.
-- [ ] Phase 9: comparisons, SSE traces, and UI polish.
-- [ ] Phase 10: evaluation and deployment packaging, including Docker.
-- [ ] Phase 11: optional visual search.
+- [x] **Phase 1 — foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
+- [x] **Phase 2 — catalog foundation:** relational schema, streaming metadata/review importer, checkpoints, upserts, quality reporting, demo catalog seed.
+- [ ] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
+- [ ] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation.
+- [ ] **Phase 5 — baseline agents:** provider abstraction, routed LangGraph chat, grounded responses, trace events.
+- [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
+- [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
+- [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.
+- [ ] **Phase 9 — product polish:** comparisons, SSE traces, responsive and accessibility work.
+- [ ] **Phase 10 — evaluation and release:** metrics, reproducible demos, deployment packaging including Docker.
+- [ ] **Phase 11 — optional visual search.**
 
-See [docs/implementation-plan.md](docs/implementation-plan.md) for details. Historical Amazon Fashion prices must not be represented as live offers or current inventory.
+For phase acceptance details, see [the implementation plan](docs/implementation-plan.md) and [architecture notes](docs/architecture.md).
