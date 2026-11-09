@@ -4,8 +4,16 @@ from decimal import Decimal
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
 
 from backend.app.db.base import Base
+
+
+class Vector384(UserDefinedType):
+    cache_ok = True
+
+    def get_col_spec(self, **kw: object) -> str:
+        return "vector(384)"
 
 
 class Product(Base):
@@ -72,3 +80,26 @@ class Review(Base):
     helpful_vote: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     verified_purchase: Mapped[bool | None] = mapped_column(Boolean)
     images: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
+
+
+class ProductEmbedding(Base):
+    __tablename__ = "product_embeddings"
+    __table_args__ = (
+        Index("ix_product_embeddings_model_version", "model_version"),
+        Index(
+            "ix_product_embeddings_cosine",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    parent_asin: Mapped[str] = mapped_column(
+        ForeignKey("products.parent_asin", ondelete="CASCADE"), primary_key=True
+    )
+    model_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding: Mapped[str] = mapped_column(Vector384(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

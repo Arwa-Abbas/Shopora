@@ -41,7 +41,13 @@ Exit proof: migration `20261109_0003` has no model drift; tests pass; the live A
 
 ## Phase 4 - embeddings and hybrid retrieval
 
-Version a CPU-friendly Sentence Transformers model, store vectors in pgvector, and evaluate lexical/vector/hybrid retrieval.
+- [x] Pin a CPU-friendly 384-dimensional Sentence Transformers model and add a bounded, incremental indexer.
+- [x] Add versioned pgvector storage, lexical/vector candidates and reciprocal-rank fusion.
+- [x] Add an evaluation command for labeled precision and recall at k.
+- [ ] Activate pgvector in the active PostgreSQL 17 database and apply the vector migration.
+- [ ] Index a representative catalog slice and record lexical/vector/hybrid evaluation results.
+
+The local Windows pgvector build and installation succeeded. PostgreSQL cannot load `vector.dll` because Windows Application Control blocks it; an authorized system administrator must resolve that policy decision before the database extension can be enabled.
 
 ## Phase 5 - baseline agent workflow
 

@@ -156,6 +156,27 @@ For a completed stage, `next_offset` equals `source_size`. Use `psql -h localhos
 
 ## Verify the project
 
+### Vector retrieval setup
+
+The vector migration requires pgvector in the same PostgreSQL server that hosts Shopora. The current local server is PostgreSQL 17 on port 5433. The official v0.8.7 source was built and installed from `tmp/pgvector-v0.8.7`, but Windows Application Control currently blocks PostgreSQL from loading its `vector.dll`. Have an authorized system administrator resolve the policy decision before continuing. The installation command, if needed on another machine, is:
+
+```bat
+call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+set "PGROOT=C:\Program Files\PostgreSQL\17"
+cd /d "C:\Arwa\FAST\Semester 7 (Fall 2026)\Agentic AI\shopping assistant\tmp\pgvector-v0.8.7"
+nmake /F Makefile.win install
+```
+
+Then from the repository root, enable the extension in the Shopora database using a PostgreSQL administrator connection if the application role lacks extension privileges, and run:
+
+```bat
+.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+.venv\Scripts\python.exe -m pip install -e ".[retrieval]"
+.venv\Scripts\python.exe -m backend.pipelines.indexing.product_embeddings --limit 1000
+```
+
+The first embedding run downloads the pinned model. The indexer scans a bounded number of products and skips unchanged vectors on rerun. Full catalog indexing is an explicit longer job. To compare retrieval modes, provide a JSON array of `{"query": "walking shoe", "relevant_asins": ["..."]}` judgments to `python -m backend.pipelines.indexing.evaluate_retrieval judgments.json --k 10`.
+
 From the repository root with the virtual environment active:
 
 ```bat

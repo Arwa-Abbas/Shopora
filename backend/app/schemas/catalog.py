@@ -84,3 +84,14 @@ class CatalogFiltersResponse(BaseModel):
     price_max: float | None
     rating_min: float | None
     rating_max: float | None
+
+
+class RetrievalItemResponse(BaseModel):
+    product: ProductSummaryResponse
+    score: float
+
+
+class RetrievalResponse(BaseModel):
+    query: str
+    mode: Literal["lexical", "vector", "hybrid"]
+    items: list[RetrievalItemResponse]
