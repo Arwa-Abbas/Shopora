@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { AgentTrace } from "@/components/agent-trace";
 import { useChatStore, type Conversation } from "@/components/chat-store";
 import { SystemStatus } from "@/components/system-status";
 
@@ -83,7 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
     <div className="app-content">
       <header className="app-header"><div className="header-heading">{isChat && !historyOpen && <button className="header-button drawer-open" onClick={() => setHistoryOpen(true)} aria-label="Open conversation history" title="Open history"><Icon name="history" /></button>}<div><span className="header-overline">{pathname === "/settings" ? "PREFERENCES" : isDiscover ? "CATALOG" : "SHOPPING WORKSPACE"}</span><h1>{pathname === "/settings" ? "Settings" : isDiscover ? "Discover" : "Assistant"}</h1></div></div><div className="header-actions"><button className="header-button theme-button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}><Icon name="theme" /><span>{theme === "light" ? "Dark mode" : "Light mode"}</span></button>{isChat && <button className="header-button trace-button" onClick={() => setTraceOpen(!traceOpen)} aria-expanded={traceOpen} aria-controls="agent-trace-panel"><Icon name="trace" /><span>Activity</span></button>}<div className="account-pill" title="Account sign-in will be added with user profiles"><span className="account-avatar">G</span><span>Guest</span></div></div></header>
-      <div className="app-body"><main className="main-area">{children}</main>{isChat && traceOpen && <aside className="trace-area" id="agent-trace-panel" aria-label="Agent activity"><div className="trace-header"><div><span className="panel-overline">LIVE WORKFLOW</span><h2>Agent activity</h2></div><button className="icon-action" onClick={() => setTraceOpen(false)} aria-label="Close agent activity">×</button></div><div className="trace-empty"><div className="trace-empty-symbol"><Icon name="trace" /></div><h3>Ready when you are</h3><p>Research steps, comparisons, and recommendations will appear here as Shopora works.</p></div><div className="trace-health"><span className="panel-overline">CONNECTION</span><SystemStatus /></div></aside>}</div>
+      <div className="app-body"><main className="main-area">{children}</main>{isChat && traceOpen && <aside className="trace-area" id="agent-trace-panel" aria-label="Agent activity"><div className="trace-header"><div><span className="panel-overline">LIVE WORKFLOW</span><h2>Agent activity</h2></div><button className="icon-action" onClick={() => setTraceOpen(false)} aria-label="Close agent activity">×</button></div><AgentTrace /><div className="trace-health"><span className="panel-overline">CONNECTION</span><SystemStatus /></div></aside>}</div>
     </div>
   </div>;
 }

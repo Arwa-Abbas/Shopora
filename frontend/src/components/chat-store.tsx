@@ -1,64 +1,260 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-export type ChatMessage = { role: "user" | "assistant"; text: string };
-export type Conversation = { id: string; title: string; messages: ChatMessage[]; updatedAt: number };
+const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+
+/** A grounded catalog candidate returned by the agent workflow. */
+export type ChatCandidate = {
+  parent_asin: string;
+  title: string;
+  store: string | null;
+  main_category: string | null;
+  historical_price: number | null;
+  average_rating: number | null;
+  rating_number: number | null;
+  image_url: string | null;
+  source: string | null;
+  score: number;
+  price_unknown: boolean;
+  match_reasons: string[];
+};
+
+/** One agent trace event, rendered by the activity panel. */
+export type TraceEvent = {
+  run_id: string;
+  node: string;
+  agent: string;
+  event_type: string;
+  status: "ok" | "error" | "degraded" | "pending";
+  timestamp: string;
+  duration_ms: number | null;
+  message: string | null;
+  data: Record<string, unknown>;
+};
+
+export type ChatMessage = {
+  role: "user" | "assistant";
+  text: string;
+  route?: string;
+  runId?: string;
+  candidates?: ChatCandidate[];
+  failed?: boolean;
+};
+
+export type Conversation = {
+  id: string;
+  /** Server session id; also the agent checkpoint thread key. Null until the first reply. */
+  sessionId: string | null;
+  title: string;
+  messages: ChatMessage[];
+  updatedAt: number;
+};
+
+type ChatResponse = {
+  session_id: string;
+  run_id: string;
+  route: string;
+  reply: string;
+  candidates: ChatCandidate[];
+  candidate_total: number;
+  trace: TraceEvent[];
+  degraded: string[];
+};
+
 type ChatStore = {
   conversations: Conversation[];
   activeId: string | null;
   messages: ChatMessage[];
+  sending: boolean;
+  error: string | null;
+  trace: TraceEvent[];
+  degraded: string[];
   newChat: () => void;
   selectChat: (id: string) => void;
   sendMessage: (text: string) => void;
 };
 
 const Context = createContext<ChatStore | null>(null);
-const storageKey = "shopora-chat-history";
+const storageKey = "shopora-chat-history-v2";
+
+function titleFor(text: string) {
+  return text.length > 36 ? `${text.slice(0, 36)}…` : text;
+}
+
+/** Trace events are only meaningful for the run in flight, so they are not persisted. */
+function persistable(conversations: Conversation[]) {
+  return conversations.map((item) => ({
+    ...item,
+    messages: item.messages.map(({ role, text, route, candidates }) => ({
+      role,
+      text,
+      route,
+      candidates,
+    })),
+  }));
+}
 
 export function ChatStoreProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [degraded, setDegraded] = useState<string[]>([]);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       try {
         const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as Conversation[];
         if (Array.isArray(saved)) setConversations(saved);
-      } catch { /* Ignore invalid local browser data. */ }
+      } catch {
+        /* Ignore invalid local browser data. */
+      }
       setReady(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
-  useEffect(() => { if (ready) window.localStorage.setItem(storageKey, JSON.stringify(conversations)); }, [conversations, ready]);
+  useEffect(() => {
+    if (ready) window.localStorage.setItem(storageKey, JSON.stringify(persistable(conversations)));
+  }, [conversations, ready]);
 
-  function newChat() { setActiveId(null); }
-  function selectChat(id: string) { setActiveId(id); }
-  function sendMessage(text: string) {
-    const value = text.trim();
-    if (!value) return;
-    const id = activeId ?? crypto.randomUUID();
-    const additions: ChatMessage[] = [
-      { role: "user", text: value },
-      { role: "assistant", text: "Your message has been captured in this preview. Catalog search and agent responses will be connected in the next implementation phases." },
-    ];
-    setConversations((current) => {
-      const previous = current.find((item) => item.id === id);
-      const updated: Conversation = {
-        id,
-        title: previous?.title ?? (value.length > 36 ? `${value.slice(0, 36)}…` : value),
-        messages: [...(previous?.messages ?? []), ...additions],
-        updatedAt: Date.now(),
-      };
-      return [updated, ...current.filter((item) => item.id !== id)];
-    });
+  const newChat = useCallback(() => {
+    setActiveId(null);
+    setTrace([]);
+    setDegraded([]);
+    setError(null);
+  }, []);
+
+  const selectChat = useCallback((id: string) => {
     setActiveId(id);
-  }
+    setTrace([]);
+    setDegraded([]);
+    setError(null);
+  }, []);
+
+  /** Append messages to a conversation, creating it when needed. */
+  const appendTo = useCallback(
+    (id: string, additions: ChatMessage[], patch: Partial<Conversation> = {}) => {
+      setConversations((current) => {
+        const previous = current.find((item) => item.id === id);
+        const updated: Conversation = {
+          id,
+          sessionId: patch.sessionId ?? previous?.sessionId ?? null,
+          title: previous?.title ?? titleFor(additions[0]?.text ?? "New conversation"),
+          messages: [...(previous?.messages ?? []), ...additions],
+          updatedAt: Date.now(),
+        };
+        return [updated, ...current.filter((item) => item.id !== id)];
+      });
+    },
+    [],
+  );
+
+  const sendMessage = useCallback(
+    (text: string) => {
+      const value = text.trim();
+      if (!value || sending) return;
+
+      const id = activeId ?? crypto.randomUUID();
+      const sessionId = conversations.find((item) => item.id === id)?.sessionId ?? null;
+
+      setActiveId(id);
+      setError(null);
+      setDegraded([]);
+      setTrace([]);
+      setSending(true);
+      appendTo(id, [{ role: "user", text: value }]);
+
+      void (async () => {
+        try {
+          const response = await fetch(`${apiBase}/api/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: value, session_id: sessionId }),
+          });
+
+          if (!response.ok) {
+            let detail = `The assistant service returned ${response.status}.`;
+            try {
+              const body = (await response.json()) as { detail?: string };
+              if (body.detail) detail = body.detail;
+            } catch {
+              /* Keep the status-based message. */
+            }
+            throw new Error(detail);
+          }
+
+          const data = (await response.json()) as ChatResponse;
+          if (!mounted.current) return;
+
+          setTrace(data.trace ?? []);
+          setDegraded(data.degraded ?? []);
+          appendTo(
+            id,
+            [
+              {
+                role: "assistant",
+                text: data.reply,
+                route: data.route,
+                runId: data.run_id,
+                candidates: data.candidates ?? [],
+              },
+            ],
+            { sessionId: data.session_id },
+          );
+        } catch (reason: unknown) {
+          if (!mounted.current) return;
+          const detail =
+            reason instanceof Error && reason.message
+              ? reason.message
+              : "Could not reach the assistant service.";
+          setError(detail);
+          appendTo(id, [
+            {
+              role: "assistant",
+              text: `${detail} Check that the API is running on ${apiBase}.`,
+              failed: true,
+            },
+          ]);
+        } finally {
+          if (mounted.current) setSending(false);
+        }
+      })();
+    },
+    [activeId, appendTo, conversations, sending],
+  );
 
   const messages = conversations.find((item) => item.id === activeId)?.messages ?? [];
-  return <Context.Provider value={{ conversations, activeId, messages, newChat, selectChat, sendMessage }}>{children}</Context.Provider>;
+
+  return (
+    <Context.Provider
+      value={{
+        conversations,
+        activeId,
+        messages,
+        sending,
+        error,
+        trace,
+        degraded,
+        newChat,
+        selectChat,
+        sendMessage,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
 }
 
 export function useChatStore() {

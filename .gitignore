@@ -11,6 +11,7 @@ frontend/node_modules/
 frontend/.next/
 frontend/.next-build/
 frontend/out/
+frontend/tsconfig.tsbuildinfo
 npm-debug.log*
 
 # Environment and local state
