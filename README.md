@@ -1,19 +1,10 @@
 # Shopora
 
-**An agentic fashion shopping assistant, built one runnable phase at a time.**
+**An agentic fashion shopping assistant**
 
 Shopora helps people find and compare fashion products through a conversational,
 multi-agent workflow grounded in the Amazon Reviews 2023 Fashion dataset. It pairs a
-Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph agents, and runs
-locally without Docker.
-
-> **Current scope.** The dashboard, database foundation, streaming ingestion pipeline,
-> PostgreSQL catalog search, the data-backed Discover experience, and the agent workflow
-> behind `POST /api/chat` (Router → Catalog → Response, with a live trace panel) are
-> implemented. Budget/review/recommendation agents, MCP tools, accounts, and the cart come
-> in later phases. Dataset prices are historical observations from 2023, not live offers,
-> stock, or current prices.
-
+Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain agents.
 ## Features and status
 
 | Area | Available now | Planned |
@@ -397,5 +388,4 @@ tracked separately because they run on each developer's local machine.
 
 ## Authors
 
-Arwa Abbas (23K-0721) and Batool Kazmi (23K-0672) — BCS-7A, FAST School of Computing
-(Karachi). Agentic AI course project, Fall 2026.
+Arwa Abbas (23K-0721) and Batool Kazmi (23K-0672) — Agentic AI course project, Fall 2026.
