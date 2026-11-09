@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from backend.app.api.catalog import router as catalog_router
 from backend.app.api.health import router as health_router
 from backend.app.core.config import get_settings
 
@@ -19,6 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(health_router, prefix="/api")
+app.include_router(catalog_router, prefix="/api")
 
 
 @app.get("/health", tags=["health"])

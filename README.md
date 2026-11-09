@@ -4,15 +4,15 @@
 
 Shopora is designed to help people find and compare fashion products using a catalog grounded in the Amazon Reviews 2023 Fashion dataset. The application pairs a Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph workflows. It runs locally without Docker.
 
-> **Current scope:** The dashboard and database foundation are implemented. Product ingestion is available; catalog search, live chat agents, and account features are planned for later phases. Dataset prices are historical observations, not current offers or inventory.
+> **Current scope:** The dashboard, database foundation, ingestion pipeline, PostgreSQL catalog search, and data-backed Discover experience are implemented. Live chat agents and account features are planned for later phases. Dataset prices are historical observations, not current offers or inventory.
 
 ## Features and status
 
 | Area | Available now | Planned |
 | --- | --- | --- |
-| Dashboard | Chat preview, collapsible navigation and conversation history, Settings, light/dark mode, chat-only agent trace panel | Data-backed shopping flows |
-| API | FastAPI health/readiness endpoint and API docs | Catalog, reviews, chat, missions, cart endpoints |
-| Data | PostgreSQL schema, migrations, demo seed, streaming Amazon Fashion metadata/review import | Search indexes, embeddings, evaluation data |
+| Dashboard | Chat preview, data-backed Discover catalog, product/review details, collapsible navigation, Settings, light/dark mode, chat-only agent trace panel | Agent-backed shopping flows |
+| API | FastAPI health/readiness, catalog search, filters, product details, reviews, and API docs | Chat, missions and cart endpoints |
+| Data | PostgreSQL schema, migrations, demo seed, streaming Amazon Fashion import, weighted full-text index | Embeddings and evaluation data |
 | Agents | Typed LangGraph bootstrap workflow | Routed shopping agents, tools, memory, and trace events |
 
 The chat UI is currently a preview. It saves conversations in the browser; it does not generate product recommendations yet.
@@ -177,7 +177,7 @@ Checked items describe code in this repository. Data import completion is tracke
 
 - [x] **Phase 1 — foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
 - [x] **Phase 2 — catalog foundation:** relational schema, streaming metadata/review importer, checkpoints, upserts, quality reporting, demo catalog seed.
-- [ ] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
+- [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
 - [ ] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation.
 - [ ] **Phase 5 — baseline agents:** provider abstraction, routed LangGraph chat, grounded responses, trace events.
 - [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.

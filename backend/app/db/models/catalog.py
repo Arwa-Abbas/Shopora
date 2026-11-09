@@ -1,8 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.db.base import Base
@@ -10,6 +10,14 @@ from backend.app.db.base import Base
 
 class Product(Base):
     __tablename__ = "products"
+    __table_args__ = (
+        Index("ix_products_search_document", "search_document", postgresql_using="gin"),
+        Index("ix_products_main_category", "main_category"),
+        Index("ix_products_store", "store"),
+        Index("ix_products_historical_price", "historical_price"),
+        Index("ix_products_average_rating", "average_rating"),
+        Index("ix_products_rating_number", "rating_number"),
+    )
 
     parent_asin: Mapped[str] = mapped_column(String(20), primary_key=True)
     title: Mapped[str] = mapped_column(Text, nullable=False)
@@ -23,12 +31,13 @@ class Product(Base):
     average_rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2))
     rating_number: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(30), nullable=False, default="amazon_fashion_2023")
+    search_document: Mapped[str] = mapped_column(TSVECTOR, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     images: Mapped[list["ProductImage"]] = relationship(
-        back_populates="product", cascade="all, delete-orphan"
+        back_populates="product", cascade="all, delete-orphan", order_by="ProductImage.position"
     )
 
 

@@ -4,7 +4,7 @@ from backend.app.db.models import Product, SystemMetadata
 from backend.app.db.session import SessionLocal
 
 SEED_ROWS = (
-    {"key": "schema_stage", "value": "phase-2"},
+    {"key": "schema_stage", "value": "phase-3"},
     {"key": "catalog_source", "value": "Amazon Reviews 2023 / Amazon Fashion"},
 )
 
@@ -60,4 +60,4 @@ def seed_database() -> None:
 
 if __name__ == "__main__":
     seed_database()
-    print("Shopora Phase 2 seed applied.")
+    print("Shopora Phase 3 seed applied.")

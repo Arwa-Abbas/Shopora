@@ -28,9 +28,16 @@ Exit proof: local PostgreSQL, FastAPI, and Next.js start; the browser reports AP
 
 Exit proof for code: migration has no model drift, parser tests pass, a second import resumes from the saved offset, and orphan reviews are counted without breaking the foreign key.
 
-## Phase 3 - catalog search
+## Phase 3 - catalog search (implemented)
 
-Add deterministic product filters, PostgreSQL full-text search, catalog/review REST endpoints, and a data-backed Discover interface.
+- [x] Weighted PostgreSQL full-text search with a trigger-maintained `tsvector` and GIN index.
+- [x] Deterministic category, store, historical-price and rating filters.
+- [x] Stable relevance, rating, review-count and price sorting with pagination.
+- [x] Catalog, product detail, review and filter REST endpoints.
+- [x] Data-backed Discover interface with responsive cards, filters, complete data states and a product/review detail drawer.
+- [x] Historical-price and missing-data disclosures throughout the interface.
+
+Exit proof: migration `20261109_0003` has no model drift; tests pass; the live API searches the local PostgreSQL catalog and the Discover page renders those records without fabricated product data.
 
 ## Phase 4 - embeddings and hybrid retrieval
 

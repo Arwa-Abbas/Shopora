@@ -7,6 +7,19 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useChatStore, type Conversation } from "@/components/chat-store";
 import { SystemStatus } from "@/components/system-status";
 
+function Icon({ name }: { name: "brand" | "chat" | "discover" | "settings" | "history" | "theme" | "trace" }) {
+  const paths = {
+    brand: <><path d="M6.7 8.1 12 5l5.3 3.1v7.8L12 19l-5.3-3.1Z"/><path d="m6.9 8.3 5.1 3 5.1-3M12 11.3V19"/></>,
+    chat: <><path d="M5 6.8A2.8 2.8 0 0 1 7.8 4h8.4A2.8 2.8 0 0 1 19 6.8v5.4a2.8 2.8 0 0 1-2.8 2.8H11l-4.5 3v-3.4A2.8 2.8 0 0 1 5 12.2Z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/></>,
+    discover: <><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4M11 8v6M8 11h6"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></>,
+    history: <><path d="M4 6h16M4 12h16M4 18h10"/></>,
+    theme: <path d="M20 15.2A8 8 0 1 1 8.8 4 6.2 6.2 0 0 0 20 15.2Z"/>,
+    trace: <><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/></>,
+  };
+  return <svg className="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
 function historyGroup(timestamp: number) {
   const date = new Date(timestamp);
   const now = new Date();
@@ -31,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { conversations, activeId, newChat, selectChat } = useChatStore();
   const isChat = pathname === "/" || pathname === "/chat";
+  const isDiscover = pathname === "/discover";
   const [historyOpen, setHistoryOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [traceOpen, setTraceOpen] = useState(true);
@@ -53,10 +67,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return <div className={`app-shell ${navCollapsed ? "nav-collapsed" : ""} ${isChat && historyOpen ? "history-open" : ""}`}>
     <aside className="app-sidebar" aria-label="Main navigation">
-      <div className="sidebar-header"><Link className="brand" href="/" aria-label="Shopora home" title="Shopora"><span className="brand-symbol">S</span><span className="sidebar-text">Shopora</span></Link><button className="icon-action nav-collapse-button" onClick={() => setNavCollapsed(!navCollapsed)} aria-label={navCollapsed ? "Expand navigation" : "Collapse navigation"} title={navCollapsed ? "Expand navigation" : "Collapse navigation"}>{navCollapsed ? "»" : "«"}</button></div>
+      <div className="sidebar-header"><Link className="brand" href="/" aria-label="Shopora home" title="Shopora"><span className="brand-symbol"><Icon name="brand" /></span><span className="brand-copy sidebar-text"><strong>Shopora</strong><small>Personal shopping</small></span></Link><button className="icon-action nav-collapse-button" onClick={() => setNavCollapsed(!navCollapsed)} aria-label={navCollapsed ? "Expand navigation" : "Collapse navigation"} title={navCollapsed ? "Expand navigation" : "Collapse navigation"}>{navCollapsed ? "›" : "‹"}</button></div>
       <div className="sidebar-label">WORKSPACE</div>
-      <nav><button className={`sidebar-link ${isChat ? "active" : ""}`} onClick={() => { setHistoryOpen(true); router.push("/chat"); }} title="Chat"><span className="chat-glyph" aria-hidden="true">▤</span><span className="sidebar-text">Chat</span></button><Link className={`sidebar-link ${pathname === "/settings" ? "active" : ""}`} href="/settings" title="Settings"><span className="chat-glyph" aria-hidden="true">⚙</span><span className="sidebar-text">Settings</span></Link></nav>
+      <nav><button className={`sidebar-link ${isChat ? "active" : ""}`} onClick={() => { setHistoryOpen(true); router.push("/chat"); }} title="Shopping chat"><Icon name="chat" /><span className="sidebar-text"><strong>Shopping chat</strong><small>Ask, discover and compare</small></span></button><Link className={`sidebar-link ${isDiscover ? "active" : ""}`} href="/discover" title="Discover"><Icon name="discover" /><span className="sidebar-text"><strong>Discover</strong><small>Search the fashion catalog</small></span></Link><Link className={`sidebar-link ${pathname === "/settings" ? "active" : ""}`} href="/settings" title="Settings"><Icon name="settings" /><span className="sidebar-text"><strong>Settings</strong><small>Preferences and status</small></span></Link></nav>
       <div className="sidebar-spacer" />
+      <div className="sidebar-profile"><span className="account-avatar">G</span><span className="sidebar-text"><strong>Guest workspace</strong><small>Local preview</small></span></div>
     </aside>
 
     {isChat && historyOpen && <aside className="history-drawer" aria-label="Conversation history">
@@ -67,8 +82,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     </aside>}
 
     <div className="app-content">
-      <header className="app-header"><div className="header-heading">{isChat && !historyOpen && <button className="header-button drawer-open" onClick={() => setHistoryOpen(true)} aria-label="Open conversation history" title="Open history">☰</button>}<div><span className="header-overline">SHOPORA</span><h1>{pathname === "/settings" ? "Settings" : "Chat"}</h1></div></div><div className="header-actions"><button className="header-button theme-button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}><span aria-hidden="true">{theme === "light" ? "☾" : "☀"}</span><span>{theme === "light" ? "Dark mode" : "Light mode"}</span></button>{isChat && <button className="header-button trace-button" onClick={() => setTraceOpen(!traceOpen)} aria-expanded={traceOpen} aria-controls="agent-trace-panel"><span aria-hidden="true">▧</span><span>Agent traces</span></button>}<div className="account-pill" title="Account sign-in will be added with user profiles"><span className="account-avatar">G</span><span>Guest</span></div></div></header>
-      <div className="app-body"><main className="main-area">{children}</main>{isChat && traceOpen && <aside className="trace-area" id="agent-trace-panel" aria-label="Agent traces"><div className="trace-header"><div><span className="panel-overline">ACTIVITY</span><h2>Agent traces</h2></div><button className="icon-action" onClick={() => setTraceOpen(false)} aria-label="Close agent traces">×</button></div><div className="trace-empty"><div className="trace-empty-symbol">▤</div><h3>No activity yet</h3><p>Agent steps will appear here when a connected chat is running.</p></div><div className="trace-health"><span className="panel-overline">SYSTEM STATUS</span><SystemStatus /></div></aside>}</div>
+      <header className="app-header"><div className="header-heading">{isChat && !historyOpen && <button className="header-button drawer-open" onClick={() => setHistoryOpen(true)} aria-label="Open conversation history" title="Open history"><Icon name="history" /></button>}<div><span className="header-overline">{pathname === "/settings" ? "PREFERENCES" : isDiscover ? "CATALOG" : "SHOPPING WORKSPACE"}</span><h1>{pathname === "/settings" ? "Settings" : isDiscover ? "Discover" : "Assistant"}</h1></div></div><div className="header-actions"><button className="header-button theme-button" onClick={() => setTheme(theme === "light" ? "dark" : "light")} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} mode`}><Icon name="theme" /><span>{theme === "light" ? "Dark mode" : "Light mode"}</span></button>{isChat && <button className="header-button trace-button" onClick={() => setTraceOpen(!traceOpen)} aria-expanded={traceOpen} aria-controls="agent-trace-panel"><Icon name="trace" /><span>Activity</span></button>}<div className="account-pill" title="Account sign-in will be added with user profiles"><span className="account-avatar">G</span><span>Guest</span></div></div></header>
+      <div className="app-body"><main className="main-area">{children}</main>{isChat && traceOpen && <aside className="trace-area" id="agent-trace-panel" aria-label="Agent activity"><div className="trace-header"><div><span className="panel-overline">LIVE WORKFLOW</span><h2>Agent activity</h2></div><button className="icon-action" onClick={() => setTraceOpen(false)} aria-label="Close agent activity">×</button></div><div className="trace-empty"><div className="trace-empty-symbol"><Icon name="trace" /></div><h3>Ready when you are</h3><p>Research steps, comparisons, and recommendations will appear here as Shopora works.</p></div><div className="trace-health"><span className="panel-overline">CONNECTION</span><SystemStatus /></div></aside>}</div>
     </div>
   </div>;
 }
