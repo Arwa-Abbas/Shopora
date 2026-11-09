@@ -1,6 +1,71 @@
-from typing import Literal, TypedDict
+"""Typed state for Shopora's LangGraph workflows."""
+
+from __future__ import annotations
+
+import operator
+from typing import Annotated, Any, Literal, TypedDict
+
+# Phase 1 readiness graph.
 
 
 class BootstrapState(TypedDict):
     status: Literal["initializing", "ready"]
     message: str
+
+
+# Phase 5 shopping workflow.
+
+Route = Literal["search", "compare", "cart", "clarify", "smalltalk"]
+
+ROUTES: tuple[Route, ...] = ("search", "compare", "cart", "clarify", "smalltalk")
+
+#: Routes that need grounded catalog candidates before a reply can be written.
+CATALOG_ROUTES: frozenset[str] = frozenset({"search"})
+
+
+class ShoppingState(TypedDict, total=False):
+    """State threaded through the shopping graph.
+
+    ``trace`` and ``degraded`` use additive reducers so nodes append to them
+    without reading the whole list first, which keeps parallel nodes safe.
+    Every other key is owned by exactly one node and is overwritten on write.
+    """
+
+    # Identity
+    run_id: str
+    session_id: str
+    user_id: str | None
+
+    # Input
+    message: str
+
+    # Router output
+    route: Route
+    search_query: str
+    constraints: dict[str, Any]
+    router_rationale: str
+
+    # Catalog output
+    candidates: list[dict[str, Any]]
+    candidate_total: int
+
+    # Response output
+    reply: str
+
+    # Observability
+    trace: Annotated[list[dict[str, Any]], operator.add]
+    degraded: Annotated[list[str], operator.add]
+
+
+def initial_state(
+    *, run_id: str, session_id: str, message: str, user_id: str | None = None
+) -> ShoppingState:
+    """Build the starting state for one conversational turn."""
+    return ShoppingState(
+        run_id=run_id,
+        session_id=session_id,
+        user_id=user_id,
+        message=message,
+        trace=[],
+        degraded=[],
+    )

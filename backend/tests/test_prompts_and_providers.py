@@ -1,0 +1,73 @@
+"""Prompt files and provider selection."""
+
+import pytest
+
+from agentic.models.base import LLMError
+from agentic.models.factory import build_provider
+from agentic.models.gemini import DEFAULT_MODEL, GeminiProvider
+from agentic.observability.trace import NodeTrace, sanitize
+from agentic.prompts.loader import PromptLoadError, load_all, load_prompt
+
+
+def test_every_prompt_file_validates() -> None:
+    prompts = load_all()
+    assert {"router", "response"} <= set(prompts)
+    for spec in prompts.values():
+        assert spec.version
+        assert spec.system_prompt.strip()
+
+
+def test_system_text_includes_numbered_instructions() -> None:
+    text = load_prompt("router").system_text()
+    assert "Rules:" in text
+    assert "1." in text
+
+
+def test_unknown_prompt_raises() -> None:
+    with pytest.raises(PromptLoadError):
+        load_prompt("does_not_exist")
+
+
+def test_router_prompt_is_deterministic() -> None:
+    assert load_prompt("router").temperature == 0.0
+
+
+def test_provider_disabled_returns_none() -> None:
+    for value in ("none", "", "OFF"):
+        assert build_provider(provider=value, api_key="k", model="m", timeout_seconds=1) is None
+
+
+def test_gemini_requires_a_key() -> None:
+    with pytest.raises(LLMError):
+        build_provider(provider="gemini", api_key="", model="", timeout_seconds=1)
+
+
+def test_unsupported_provider_is_rejected() -> None:
+    with pytest.raises(LLMError):
+        build_provider(provider="skynet", api_key="k", model="m", timeout_seconds=1)
+
+
+def test_gemini_defaults_to_the_pinned_model() -> None:
+    provider = build_provider(provider="gemini", api_key="k", model="", timeout_seconds=1)
+    assert isinstance(provider, GeminiProvider)
+    assert provider.model == DEFAULT_MODEL
+
+
+def test_trace_redacts_secrets_and_bounds_long_strings() -> None:
+    cleaned = sanitize({"api_key": "secret", "note": "x" * 900, "ok": 1})
+    assert "api_key" not in cleaned
+    assert len(cleaned["note"]) <= 503
+    assert cleaned["ok"] == 1
+
+
+def test_node_trace_opens_and_closes_a_span() -> None:
+    trace = NodeTrace(run_id="r1", node="router", agent="RouterAgent")
+    trace.add("router_decision", data={"route": "search"})
+    events = trace.finish()
+
+    assert [e["event_type"] for e in events] == [
+        "node_started",
+        "router_decision",
+        "node_completed",
+    ]
+    assert events[-1]["duration_ms"] is not None

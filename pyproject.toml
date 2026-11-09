@@ -12,6 +12,7 @@ dependencies = [
   "alembic==1.14.1",
   "anyio==4.8.0",
   "fastapi==0.115.8",
+  "httpx==0.28.1",
   "langchain-core==0.3.35",
   "langgraph==0.2.70",
   "psycopg[binary]==3.2.4",
@@ -34,6 +35,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["backend*", "agentic*"]
+
+[tool.setuptools.package-data]
+agentic = ["prompts/*.json", "skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests", "tests"]

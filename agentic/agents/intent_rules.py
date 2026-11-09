@@ -1,0 +1,209 @@
+"""Deterministic intent classification and constraint extraction.
+
+This is the Router's fallback when no LLM provider is configured or a call
+fails, and it is the reference behaviour routing tests assert against. Keeping
+it a pure function of the message (no I/O, no model) means routing is
+reproducible and measurable for the evaluation phase.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+# Explicit, auditable keyword sets. Order of checks matters: cart and compare
+# are narrow intents and are tested before the broad search intent.
+_CART_TERMS = (
+    "add to cart",
+    "add to my cart",
+    "put in cart",
+    "remove from cart",
+    "my cart",
+    "view cart",
+    "show cart",
+    "checkout",
+    "buy this",
+    "buy it",
+)
+_COMPARE_TERMS = (
+    "compare",
+    "comparison",
+    "versus",
+    " vs ",
+    "which is better",
+    "difference between",
+)
+_SMALLTALK_TERMS = (
+    "hello",
+    "hi",
+    "hey",
+    "thanks",
+    "thank you",
+    "who are you",
+    "what can you do",
+    "help me out",
+)
+
+#: Fashion nouns we recognise well enough to treat a bare mention as a search.
+_CATEGORY_TERMS: dict[str, tuple[str, ...]] = {
+    "shoes": ("shoe", "shoes", "sneaker", "sneakers", "boot", "boots", "sandal", "sandals",
+              "heel", "heels", "loafer", "loafers", "trainer", "trainers"),
+    "dresses": ("dress", "dresses", "gown", "gowns"),
+    "tops": ("shirt", "shirts", "t-shirt", "tshirt", "tee", "top", "tops", "blouse", "sweater",
+             "hoodie", "hoodies", "sweatshirt"),
+    "outerwear": ("jacket", "jackets", "coat", "coats", "blazer", "parka"),
+    "bottoms": ("jeans", "pant", "pants", "trouser", "trousers", "short", "shorts", "skirt",
+                "skirts", "legging", "leggings"),
+    "bags": ("bag", "bags", "backpack", "purse", "handbag", "tote", "wallet"),
+    "accessories": ("watch", "watches", "belt", "belts", "scarf", "hat", "cap", "sunglasses",
+                    "jewelry", "necklace", "earring", "earrings", "ring", "socks", "glove",
+                    "gloves"),
+}
+
+#: Budget phrasing -> we take the number that follows.
+_MAX_PRICE_RE = re.compile(
+    r"(?:under|below|less than|cheaper than|within|max(?:imum)?|budget of|up to|no more than)"
+    r"\s*(?:\$|usd|rs\.?|pkr)?\s*(\d+(?:\.\d{1,2})?)",
+    re.IGNORECASE,
+)
+_MIN_PRICE_RE = re.compile(
+    r"(?:over|above|more than|at least|starting at|min(?:imum)?)"
+    r"\s*(?:\$|usd|rs\.?|pkr)?\s*(\d+(?:\.\d{1,2})?)",
+    re.IGNORECASE,
+)
+_BETWEEN_RE = re.compile(
+    r"between\s*(?:\$|usd)?\s*(\d+(?:\.\d{1,2})?)\s*(?:and|-|to)\s*(?:\$|usd)?\s*(\d+(?:\.\d{1,2})?)",
+    re.IGNORECASE,
+)
+_RATING_RE = re.compile(
+    r"(\d(?:\.\d)?)\s*(?:\+|or more|stars?\s*(?:and above|or more|\+)?|star)", re.IGNORECASE
+)
+_WELL_RATED_TERMS = (
+    "good review",
+    "good reviews",
+    "well rated",
+    "well-rated",
+    "highly rated",
+    "highly-rated",
+    "best rated",
+    "top rated",
+    "top-rated",
+    "good rating",
+    "great reviews",
+    "positive reviews",
+)
+
+#: Removed from the text before it becomes the catalog search query.
+_NOISE_RE = re.compile(
+    r"\b(?:find|show|search|look for|looking for|get|give|need|want|please|me|some|a|an|the|"
+    r"any|good|best|nice|with|that|has|have|and|for|of|in|my|i|to|under|below|less|than|over|"
+    r"above|more|at|least|between|up|no|budget|max|maximum|min|minimum|cheap|cheaper|within|"
+    r"reviews?|ratings?|stars?|rated|usd|pkr|rs)\b",
+    re.IGNORECASE,
+)
+_PRICE_TOKEN_RE = re.compile(r"[\$]?\d+(?:\.\d{1,2})?\+?", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RuleDecision:
+    route: str
+    search_query: str = ""
+    constraints: dict[str, Any] = field(default_factory=dict)
+    rationale: str = ""
+
+
+def _contains(text: str, terms: tuple[str, ...]) -> bool:
+    return any(term in text for term in terms)
+
+
+def extract_constraints(message: str) -> dict[str, Any]:
+    """Pull hard constraints the user actually stated. Absent keys stay absent."""
+    constraints: dict[str, Any] = {}
+
+    between = _BETWEEN_RE.search(message)
+    if between:
+        low, high = sorted((float(between.group(1)), float(between.group(2))))
+        constraints["min_price"] = low
+        constraints["max_price"] = high
+    else:
+        max_match = _MAX_PRICE_RE.search(message)
+        if max_match:
+            constraints["max_price"] = float(max_match.group(1))
+        min_match = _MIN_PRICE_RE.search(message)
+        if min_match:
+            constraints["min_price"] = float(min_match.group(1))
+
+    lowered = message.lower()
+    rating_match = _RATING_RE.search(message)
+    if rating_match:
+        value = float(rating_match.group(1))
+        if 0 < value <= 5:
+            constraints["min_rating"] = value
+    elif _contains(lowered, _WELL_RATED_TERMS):
+        constraints["min_rating"] = 4.0
+
+    for category, terms in _CATEGORY_TERMS.items():
+        if any(re.search(rf"\b{re.escape(term)}\b", lowered) for term in terms):
+            constraints["category_hint"] = category
+            break
+    return constraints
+
+
+def build_search_query(message: str) -> str:
+    """Reduce a sentence to the product terms worth sending to full-text search."""
+    text = _BETWEEN_RE.sub(" ", message)
+    text = _MAX_PRICE_RE.sub(" ", text)
+    text = _MIN_PRICE_RE.sub(" ", text)
+    for term in _WELL_RATED_TERMS:
+        text = re.sub(re.escape(term), " ", text, flags=re.IGNORECASE)
+    text = _PRICE_TOKEN_RE.sub(" ", text)
+    text = _NOISE_RE.sub(" ", text)
+    text = re.sub(r"[^\w\s-]", " ", text)
+    cleaned = " ".join(text.split())
+    return cleaned.strip()
+
+
+def _mentions_product(message: str) -> bool:
+    lowered = message.lower()
+    return any(
+        re.search(rf"\b{re.escape(term)}\b", lowered)
+        for terms in _CATEGORY_TERMS.values()
+        for term in terms
+    )
+
+
+def classify(message: str) -> RuleDecision:
+    """Classify one user message into a route with extracted constraints."""
+    text = (message or "").strip()
+    lowered = f" {text.lower()} "
+
+    if not text:
+        return RuleDecision(route="clarify", rationale="empty message")
+
+    if _contains(lowered, _CART_TERMS):
+        return RuleDecision(route="cart", rationale="cart keyword present")
+
+    if _contains(lowered, _COMPARE_TERMS):
+        return RuleDecision(route="compare", rationale="comparison keyword present")
+
+    constraints = extract_constraints(text)
+    query = build_search_query(text)
+
+    # A budget or a product noun is enough signal to search on.
+    if query and (_mentions_product(text) or constraints or len(query.split()) >= 2):
+        return RuleDecision(
+            route="search",
+            search_query=query,
+            constraints=constraints,
+            rationale="product terms detected",
+        )
+
+    if _contains(lowered, _SMALLTALK_TERMS):
+        return RuleDecision(route="smalltalk", rationale="greeting or capability question")
+
+    return RuleDecision(
+        route="clarify",
+        constraints=constraints,
+        rationale="not enough detail to search",
+    )

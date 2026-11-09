@@ -1,1 +1,5 @@
-"""Agent trace and metrics support is introduced with the chat workflow."""
+"""Agent tracing and metrics."""
+
+from agentic.observability.trace import NodeTrace, make_event, sanitize
+
+__all__ = ["NodeTrace", "make_event", "sanitize"]

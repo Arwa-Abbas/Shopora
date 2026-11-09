@@ -1,0 +1,70 @@
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Role = Literal["user", "assistant"]
+
+
+class ChatRequest(BaseModel):
+    """One user turn. Omit session_id to start a new conversation."""
+
+    message: str = Field(min_length=1, max_length=2000)
+    session_id: str | None = Field(default=None, max_length=36)
+
+
+class TraceEventResponse(BaseModel):
+    run_id: str
+    node: str
+    agent: str
+    event_type: str
+    status: str
+    timestamp: str
+    duration_ms: float | None = None
+    message: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class CandidateResponse(BaseModel):
+    """A grounded catalog candidate. Prices are historical dataset values."""
+
+    parent_asin: str
+    title: str
+    store: str | None = None
+    main_category: str | None = None
+    historical_price: float | None = None
+    average_rating: float | None = None
+    rating_number: int | None = None
+    image_url: str | None = None
+    source: str | None = None
+    score: float = 0.0
+    price_unknown: bool = False
+    match_reasons: list[str] = Field(default_factory=list)
+
+
+class ChatResponse(BaseModel):
+    session_id: str
+    run_id: str
+    route: str
+    reply: str
+    candidates: list[CandidateResponse] = Field(default_factory=list)
+    candidate_total: int = 0
+    trace: list[TraceEventResponse] = Field(default_factory=list)
+    degraded: list[str] = Field(default_factory=list)
+
+
+class ChatMessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    role: Role
+    content: str
+    run_id: str | None
+    route: str | None
+    candidates: list
+    created_at: datetime
+
+
+class ChatHistoryResponse(BaseModel):
+    session_id: str
+    messages: list[ChatMessageResponse]

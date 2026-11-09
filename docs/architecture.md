@@ -68,8 +68,12 @@ Current endpoints:
 - `GET /api/catalog/retrieve` — lexical / vector / hybrid retrieval (vector and hybrid require
   pgvector; the route returns 503 when the vector index is not configured).
 
-Chat, missions, recommendations, comparisons, cart, preferences, and trace-stream endpoints
-arrive in later phases (see `docs/implementation-plan.md`).
+- `POST /api/chat` — run one conversational turn through the agent graph; returns the reply,
+  grounded candidates, the route taken, and the full trace for that run.
+- `GET /api/chat/{session_id}` — the stored turns of one conversation.
+
+Missions, recommendations, comparisons, cart, preferences, and the SSE trace stream arrive in
+later phases (see `docs/implementation-plan.md`).
 
 ## Database
 
@@ -87,6 +91,7 @@ Schema (as migrated through Phase 4):
 | `product_embeddings` | `parent_asin` FK, `model_version`, `content_hash`, `vector(384)` embedding, HNSW cosine index. Populated by the bounded CPU indexer. |
 | `users`, `missions` | Account and persisted shopping-mission scaffolding (goal, constraints JSONB, status). |
 | `carts`, `cart_items`, `saved_items` | Per-user cart (unique item per cart, positive-quantity check) and saved products. No checkout/payments in scope. |
+| `chat_sessions`, `chat_messages` | One conversation thread and its turns. The session id doubles as the LangGraph checkpoint thread key; each assistant turn stores its route, grounded candidates and trace. |
 | `ingestion_checkpoints` | Byte-offset + stats checkpoint per ingestion stage for resumable imports. |
 | `system_metadata` | Key/value bootstrap metadata. |
 
@@ -115,22 +120,46 @@ is measured offline with Precision@K / Recall@K against labelled judgments
 > be applied and vector/hybrid retrieval returns 503. Lexical search is unaffected. This is an
 > environment/policy issue, not a code defect.
 
-## Agentic core (from Phase 5)
+## Agentic core (Phase 5, implemented)
 
-The `agentic` package owns graph state and orchestration. Today it holds a typed LangGraph
-bootstrap workflow used by the readiness probe. From Phase 5 it grows into the real workflow:
+The `agentic` package owns graph state and orchestration. It holds the Phase 1 bootstrap
+graph used by the readiness probe, and the shopping workflow that backs `/api/chat`:
 
-- A **provider abstraction** with structured (Pydantic) outputs and low-temperature prompts.
-- A **Router/Planner** that normalizes intent and activates only the agents a query needs
-  (minimal routing, a max-hop and max-tool-call budget to prevent runaway execution).
-- Specialized agents — Catalog, Discovery (optional, live), Budget, Review, Recommendation,
-  Comparison, Cart, Response — each defined by a `SKILL.md` (`agentic/skills/`) and a versioned
-  prompt JSON (`agentic/prompts/`).
-- **Shared typed state** (`ShoppingState`) carrying IDs, raw query, normalized intent,
-  constraints, candidates, scores, approval state, and trace events.
-- **Deterministic code** for budget, filters, and ranking arithmetic — the LLM writes
-  explanations, not totals.
-- A **checkpointer** plus interrupt/resume for the human-approved cart flow.
+```text
+START -> router -> (conditional) -> catalog -> response -> END
+                   \-------------------------> response -> END
+```
+
+- **Provider abstraction** (`agentic/models/`): agents depend on an `LLMProvider` protocol with
+  two operations (`generate_text`, `generate_json`), never on a vendor SDK. `GeminiProvider`
+  calls the Generative Language REST API and uses Gemini's native JSON mode for structured
+  output. `build_provider()` returns `None` when `LLM_PROVIDER=none`, and the workflow then runs
+  its deterministic path with no network calls — which is also how routing is unit-tested.
+- **Versioned prompts** (`agentic/prompts/*.json`): system prompt, instructions, allowed tools
+  and decoding settings live in JSON validated by `PromptSpec` at startup. User text is passed
+  as the user turn and never interpolated into system instructions.
+- **Router agent**: asks the LLM for a structured `RouterDecision`, validates it with Pydantic,
+  then sanity-checks it (known route, non-empty search query, coherent price bounds). Unusable
+  output is repaired from the deterministic rules or discarded, and either way a `degraded`
+  marker is recorded — bad model output never passes silently. `agentic/agents/intent_rules.py`
+  holds the pure-function fallback: keyword routing plus regex extraction of budget, rating and
+  category constraints.
+- **Catalog agent**: no LLM. Calls a typed tool adapter over `backend.app.services.catalog`, so
+  hard constraints become SQL filters the model cannot widen and results stay reproducible for
+  Precision@K measurement.
+- **Response agent**: the LLM writes the narrative from a compact fact sheet of already-retrieved
+  values; it has no database access and cannot add products. A deterministic template produces
+  the same information when no provider is configured or a call fails.
+- **Typed state** (`ShoppingState`): additive reducers for `trace` and `degraded` so nodes append
+  without read-modify-write, keeping future parallel nodes safe.
+- **Tracing** (`agentic/observability/trace.py`): every node opens a span and emits
+  `node_started` / tool / LLM / `node_completed` events under one `run_id`, with durations and
+  secret redaction.
+- **Checkpointing**: compiled with an in-process `MemorySaver` keyed by `session_id`. A
+  PostgreSQL checkpointer and interrupt/resume approval arrive in Phase 8.
+
+Dependencies are injected as an `AgentDeps` bundle rather than imported, so the graph performs no
+I/O of its own: production binds a request-scoped database session, and tests inject fakes.
 
 Agent and workflow specifications live in `docs/agents.md`.
 

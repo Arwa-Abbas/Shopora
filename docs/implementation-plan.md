@@ -49,9 +49,28 @@ Exit proof: migration `20261109_0003` has no model drift; tests pass; the live A
 
 The local Windows pgvector build and installation succeeded. PostgreSQL cannot load `vector.dll` because Windows Application Control blocks it; an authorized system administrator must resolve that policy decision before the database extension can be enabled. Until then the retrieval code, migration `0004`, and the evaluation command are complete but inactive, and `/api/catalog/retrieve` serves `lexical` mode only. See `docs/review-findings.md` for the full status.
 
-## Phase 5 - baseline agent workflow
+## Phase 5 - baseline agent workflow (implemented)
 
-Add provider abstraction, structured outputs, Router/Catalog/Response agents, conditional LangGraph routing, chat sessions, checkpoints and real trace events. The agent roles, shared state, routing, data contracts, and prompt/skill wiring for this phase are specified in `docs/agents.md`; the per-capability contracts live in `agentic/skills/`.
+- [x] Provider abstraction (`agentic/models/`) with a Gemini REST provider and a deterministic
+      no-provider path, selected from `LLM_PROVIDER` / `LLM_MODEL` / `LLM_API_KEY`.
+- [x] Versioned, schema-validated prompts in `agentic/prompts/*.json`, loaded at startup.
+- [x] Typed `ShoppingState` with additive reducers for trace and degradation markers.
+- [x] Router, Catalog and Response agents with conditional LangGraph routing; only
+      catalog-backed routes query the database.
+- [x] Structured router output validated with Pydantic; unusable model output is repaired or
+      rejected and always recorded as degraded, never accepted silently.
+- [x] Typed catalog tool adapters over the existing service layer; no SQL or ORM in agents.
+- [x] Real trace events (`run_started` to `run_completed`) with per-node durations, secret
+      redaction, and a single `run_id` per turn.
+- [x] `POST /api/chat` and `GET /api/chat/{session_id}`, with sessions/messages persisted by
+      migration `20261109_0005` and an in-process checkpointer keyed by session.
+- [ ] Wire the dashboard chat page to `/api/chat` and render the trace panel from real events.
+
+Exit proof: 51 tests pass and ruff is clean. The graph routes `search` (catalog call),
+`cart` and `clarify` (no catalog call) distinctly, emits a complete trace for each, and
+degrades to deterministic behaviour when the provider fails.
+
+The agent roles, shared state, routing, data contracts, and prompt/skill wiring are specified in `docs/agents.md`; the per-capability contracts live in `agentic/skills/`.
 
 ## Phase 6 - budget, review and recommendations
 

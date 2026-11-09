@@ -1,0 +1,222 @@
+"""End-to-end graph behaviour with injected fakes.
+
+Dependency injection lets these exercise real LangGraph execution, real
+routing and real trace emission without a database, a provider or a network.
+"""
+
+from typing import Any
+
+import pytest
+
+from agentic.models.base import LLMError, LLMResult
+from agentic.tools.registry import AgentDeps
+from agentic.workflows.shopping import run_turn
+
+PRODUCTS = [
+    {
+        "parent_asin": "B01",
+        "title": "Breathable running shoe",
+        "store": "Example Brand",
+        "main_category": "Shoes",
+        "historical_price": 39.99,
+        "average_rating": 4.4,
+        "rating_number": 210,
+        "image_url": None,
+        "source": "test",
+        "score": 1.0,
+        "price_unknown": False,
+        "match_reasons": ["historical price 39.99 is within budget"],
+    }
+]
+
+
+def fake_search(found: list[dict[str, Any]] | None = None):
+    calls: list[tuple[str, dict[str, Any], int]] = []
+
+    def _search(query: str, constraints: dict[str, Any], limit: int):
+        calls.append((query, constraints, limit))
+        rows = PRODUCTS if found is None else found
+        return list(rows), len(rows)
+
+    _search.calls = calls  # type: ignore[attr-defined]
+    return _search
+
+
+def deps_without_llm(found: list[dict[str, Any]] | None = None) -> AgentDeps:
+    return AgentDeps(search_catalog=fake_search(found), provider=None, max_results=5)
+
+
+class StubProvider:
+    """Minimal LLMProvider double."""
+
+    name = "stub"
+    model = "stub-model"
+
+    def __init__(self, json_payload=None, text="Generated reply.", fail=False):
+        self.json_payload = json_payload
+        self.text = text
+        self.fail = fail
+        self.json_calls = 0
+        self.text_calls = 0
+
+    def generate_json(self, *, system, user, schema, temperature, max_output_tokens):
+        self.json_calls += 1
+        if self.fail:
+            raise LLMError("provider down")
+        return self.json_payload
+
+    def generate_text(self, *, system, user, temperature, max_output_tokens):
+        self.text_calls += 1
+        if self.fail:
+            raise LLMError("provider down")
+        return LLMResult(text=self.text, provider=self.name, model=self.model)
+
+
+def event_types(state) -> list[str]:
+    return [event["event_type"] for event in state["trace"]]
+
+
+# -- routing -----------------------------------------------------------------
+
+
+def test_search_route_calls_catalog_and_returns_grounded_candidates() -> None:
+    search = fake_search()
+    deps = AgentDeps(search_catalog=search, provider=None, max_results=5)
+
+    state = run_turn(deps, message="running shoes under $40", session_id="s1")
+
+    assert state["route"] == "search"
+    assert [c["parent_asin"] for c in state["candidates"]] == ["B01"]
+    assert state["constraints"]["max_price"] == 40.0
+    # The catalog tool received structured constraints, not raw text.
+    query, constraints, limit = search.calls[0]  # type: ignore[attr-defined]
+    assert constraints["max_price"] == 40.0
+    assert limit == 5
+    assert "40" not in query
+
+
+def test_cart_route_skips_the_catalog_entirely() -> None:
+    search = fake_search()
+    deps = AgentDeps(search_catalog=search, provider=None, max_results=5)
+
+    state = run_turn(deps, message="add option 2 to my cart", session_id="s2")
+
+    assert state["route"] == "cart"
+    assert search.calls == []  # type: ignore[attr-defined]
+    assert not state.get("candidates")
+    assert "confirmation" in state["reply"].lower()
+
+
+def test_clarify_route_asks_instead_of_searching() -> None:
+    search = fake_search()
+    deps = AgentDeps(search_catalog=search, provider=None, max_results=5)
+
+    state = run_turn(deps, message="hmm", session_id="s3")
+
+    assert state["route"] == "clarify"
+    assert search.calls == []  # type: ignore[attr-defined]
+    assert "looking for" in state["reply"].lower()
+
+
+# -- grounding ---------------------------------------------------------------
+
+
+def test_no_matches_reply_suggests_relaxing_a_stated_constraint() -> None:
+    state = run_turn(deps_without_llm(found=[]), message="gold boots under $5", session_id="s4")
+    assert state["candidates"] == []
+    assert "budget" in state["reply"].lower()
+
+
+def test_reply_never_invents_a_price_when_the_dataset_lacks_one() -> None:
+    priceless = [{**PRODUCTS[0], "historical_price": None, "price_unknown": True}]
+    state = run_turn(deps_without_llm(found=priceless), message="running shoes", session_id="s5")
+    assert "$" not in state["reply"]
+    assert "price unknown" in state["reply"].lower()
+
+
+# -- tracing -----------------------------------------------------------------
+
+
+def test_trace_covers_the_whole_run_with_a_single_run_id() -> None:
+    state = run_turn(deps_without_llm(), message="running shoes", session_id="s6")
+    types = event_types(state)
+
+    assert types[0] == "run_started"
+    assert types[-1] == "run_completed"
+    for required in ("router_decision", "tool_called", "tool_succeeded", "node_completed"):
+        assert required in types
+    assert {event["run_id"] for event in state["trace"]} == {state["run_id"]}
+    assert {"router", "catalog", "response"} <= {e["node"] for e in state["trace"]}
+
+
+def test_catalog_tool_failure_degrades_instead_of_raising() -> None:
+    def exploding(query, constraints, limit):
+        raise RuntimeError("database gone")
+
+    state = run_turn(
+        AgentDeps(search_catalog=exploding, provider=None), message="shoes", session_id="s7"
+    )
+
+    assert state["candidates"] == []
+    assert "catalog_unavailable" in state["degraded"]
+    assert "tool_failed" in event_types(state)
+    assert state["reply"]  # the user still gets an answer
+
+
+# -- provider integration ----------------------------------------------------
+
+
+def test_router_uses_the_llm_decision_when_a_provider_is_configured() -> None:
+    provider = StubProvider(
+        json_payload={
+            "route": "search",
+            "search_query": "linen shirt",
+            "constraints": {"max_price": 25},
+            "rationale": "user wants shirts",
+        }
+    )
+    search = fake_search()
+    deps = AgentDeps(search_catalog=search, provider=provider, max_results=5)
+
+    state = run_turn(deps, message="something light for summer", session_id="s8")
+
+    assert provider.json_calls == 1
+    assert state["search_query"] == "linen shirt"
+    assert state["constraints"]["max_price"] == 25
+    assert state["reply"] == "Generated reply."
+    assert "llm_succeeded" in event_types(state)
+
+
+def test_provider_failure_falls_back_to_deterministic_routing() -> None:
+    provider = StubProvider(fail=True)
+    deps = AgentDeps(search_catalog=fake_search(), provider=provider, max_results=5)
+
+    state = run_turn(deps, message="running shoes under $40", session_id="s9")
+
+    assert state["route"] == "search"  # rules still routed it
+    assert "router_llm_fallback" in state["degraded"]
+    assert "llm_failed" in event_types(state)
+    assert state["reply"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"route": "teleport", "search_query": "x", "rationale": ""},
+        {"route": "search", "search_query": "", "rationale": ""},
+        {"route": "search", "search_query": "a", "constraints": {"min_price": 90,
+                                                                 "max_price": 10},
+         "rationale": ""},
+    ],
+)
+def test_unusable_llm_output_never_passes_silently(payload) -> None:
+    """Bad model output is either rejected or repaired, but always recorded."""
+    provider = StubProvider(json_payload=payload)
+    deps = AgentDeps(search_catalog=fake_search(), provider=provider, max_results=5)
+
+    state = run_turn(deps, message="running shoes under $40", session_id="s10")
+
+    assert state["degraded"], "unusable router output was accepted without a marker"
+    assert set(state["degraded"]) & {"router_llm_fallback", "router_llm_repaired"}
+    assert state["route"] in ("search", "clarify")
+    assert state["reply"]

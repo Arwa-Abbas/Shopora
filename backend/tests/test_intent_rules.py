@@ -1,0 +1,66 @@
+"""Deterministic routing and constraint extraction.
+
+These run with no LLM, no network and no database, so routing accuracy stays
+reproducible and can be measured in the evaluation phase.
+"""
+
+import pytest
+
+from agentic.agents.intent_rules import build_search_query, classify, extract_constraints
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("find summer dresses under $40 with good sizing reviews", "search"),
+        ("black running shoes", "search"),
+        ("compare the first two", "compare"),
+        ("which is better", "compare"),
+        ("add option 2 to my cart", "cart"),
+        ("show cart", "cart"),
+        ("hello", "smalltalk"),
+        ("", "clarify"),
+        ("hmm", "clarify"),
+    ],
+)
+def test_routes_are_classified(message: str, expected: str) -> None:
+    assert classify(message).route == expected
+
+
+def test_budget_and_rating_constraints_are_extracted() -> None:
+    constraints = extract_constraints("summer dresses under $40 with good reviews")
+    assert constraints["max_price"] == 40.0
+    assert constraints["min_rating"] == 4.0
+
+
+def test_between_sets_both_price_bounds_in_order() -> None:
+    constraints = extract_constraints("jackets between $80 and 30 dollars")
+    assert constraints["min_price"] == 30.0
+    assert constraints["max_price"] == 80.0
+
+
+def test_explicit_star_rating_is_preferred_over_the_default() -> None:
+    assert extract_constraints("sneakers 4.5 stars or more")["min_rating"] == 4.5
+
+
+def test_no_constraints_are_invented() -> None:
+    assert extract_constraints("black running shoes") == {"category_hint": "shoes"}
+
+
+def test_search_query_drops_budget_and_rating_noise() -> None:
+    query = build_search_query("find me summer dresses under $40 with good reviews")
+    assert "40" not in query
+    assert "under" not in query
+    assert "summer" in query and "dresses" in query
+
+
+def test_cart_intent_beats_product_words() -> None:
+    # "add these shoes to my cart" mentions a product but is a cart action.
+    assert classify("add these shoes to my cart").route == "cart"
+
+
+def test_search_decision_carries_query_and_constraints() -> None:
+    decision = classify("running shoes under 60")
+    assert decision.route == "search"
+    assert "shoes" in decision.search_query
+    assert decision.constraints["max_price"] == 60.0

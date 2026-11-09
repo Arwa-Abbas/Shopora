@@ -4,16 +4,16 @@
 
 Shopora is designed to help people find and compare fashion products using a catalog grounded in the Amazon Reviews 2023 Fashion dataset. The application pairs a Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph workflows. It runs locally without Docker.
 
-> **Current scope:** The dashboard, database foundation, ingestion pipeline, PostgreSQL catalog search, and data-backed Discover experience are implemented. Live chat agents and account features are planned for later phases. Dataset prices are historical observations, not current offers or inventory.
+> **Current scope:** The dashboard, database foundation, ingestion pipeline, PostgreSQL catalog search, the data-backed Discover experience, and the Phase 5 agent workflow behind `POST /api/chat` are implemented. The chat *page* is not wired to that endpoint yet, and account features come later. Dataset prices are historical observations, not current offers or inventory.
 
 ## Features and status
 
 | Area | Available now | Planned |
 | --- | --- | --- |
 | Dashboard | Chat preview, data-backed Discover catalog, product/review details, collapsible navigation, Settings, light/dark mode, chat-only agent trace panel | Agent-backed shopping flows |
-| API | FastAPI health/readiness, catalog search, filters, product details, reviews, and API docs | Chat, missions and cart endpoints |
+| API | FastAPI health/readiness, catalog search, filters, product details, reviews, chat, and API docs | Missions and cart endpoints |
 | Data | PostgreSQL schema, migrations, demo seed, streaming Amazon Fashion import, weighted full-text index | Embeddings and evaluation data |
-| Agents | Typed LangGraph bootstrap workflow | Routed shopping agents, tools, memory, and trace events |
+| Agents | Router/Catalog/Response agents on LangGraph with conditional routing, Gemini provider, typed catalog tools, and per-run trace events | Budget, review, recommendation and cart agents; memory; MCP |
 
 The chat UI is currently a preview. It saves conversations in the browser; it does not generate product recommendations yet.
 
@@ -117,6 +117,43 @@ npm run dev
 
 Open [Shopora](http://localhost:3000), the [API readiness endpoint](http://localhost:8000/api/health), or the [interactive API docs](http://localhost:8000/docs). The dashboard can load without a dataset, but the backend health indicator needs a working database connection.
 
+## Configure the agent workflow
+
+The agent workflow runs in two modes, chosen in `.env`:
+
+```dotenv
+# Deterministic: no API key, no network calls. Routing and replies still work.
+LLM_PROVIDER=none
+
+# Gemini: the LLM normalizes intent and writes replies.
+LLM_PROVIDER=gemini
+LLM_MODEL=gemini-3.1-flash-lite
+LLM_API_KEY=your-key-here
+```
+
+Model IDs change between Gemini releases, so confirm the one your key accepts before
+starting the API:
+
+```bat
+python -m agentic.models.check
+```
+
+That lists every model your key can call, flags the configured one, and sends a one-word
+test prompt. If `LLM_MODEL` is wrong the command says so; set it to an ID from the list.
+
+Deterministic code always owns filters, constraints and ranking. The LLM only classifies
+intent and writes prose grounded in retrieved facts, so a provider outage degrades the
+wording rather than breaking the turn or inventing products.
+
+Try it once the API is running:
+
+```bat
+curl.exe -X POST http://localhost:8000/api/chat -H "Content-Type: application/json" -d "{\"message\":\"running shoes under $40 with good reviews\"}"
+```
+
+The response carries the reply, grounded candidates, the route taken, and the full agent
+trace for that run.
+
 ## Amazon Fashion dataset and import
 
 The importer reads **two separate JSONL files** from the [Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023). Download them into the ignored `dataset/` directory if they are not already present:
@@ -200,7 +237,7 @@ Checked items describe code in this repository. Data import completion is tracke
 - [x] **Phase 2 — catalog foundation:** relational schema, streaming metadata/review importer, checkpoints, upserts, quality reporting, demo catalog seed.
 - [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
 - [ ] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation.
-- [ ] **Phase 5 — baseline agents:** provider abstraction, routed LangGraph chat, grounded responses, trace events.
+- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted chat sessions.
 - [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
 - [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
 - [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.

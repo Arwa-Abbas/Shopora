@@ -11,6 +11,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://shopora:shopora_dev@localhost:5432/shopora"
     cors_origins: str = "http://localhost:3000"
 
+    # Agent LLM provider. Leave llm_provider as "none" to run the workflow on its
+    # deterministic fallback path, with no network calls and no API key.
+    llm_provider: str = "none"
+    llm_model: str = ""
+    llm_api_key: str = ""
+    llm_timeout_seconds: float = 30.0
+
+    # Maximum catalog candidates an agent may retrieve per turn.
+    agent_max_results: int = 8
+
 
 @lru_cache
 def get_settings() -> Settings:
