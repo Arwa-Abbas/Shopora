@@ -47,11 +47,11 @@ Exit proof: migration `20261109_0003` has no model drift; tests pass; the live A
 - [ ] Activate pgvector in the active PostgreSQL 17 database and apply the vector migration.
 - [ ] Index a representative catalog slice and record lexical/vector/hybrid evaluation results.
 
-The local Windows pgvector build and installation succeeded. PostgreSQL cannot load `vector.dll` because Windows Application Control blocks it; an authorized system administrator must resolve that policy decision before the database extension can be enabled.
+The local Windows pgvector build and installation succeeded. PostgreSQL cannot load `vector.dll` because Windows Application Control blocks it; an authorized system administrator must resolve that policy decision before the database extension can be enabled. Until then the retrieval code, migration `0004`, and the evaluation command are complete but inactive, and `/api/catalog/retrieve` serves `lexical` mode only. See `docs/review-findings.md` for the full status.
 
 ## Phase 5 - baseline agent workflow
 
-Add provider abstraction, structured outputs, Router/Catalog/Response agents, conditional LangGraph routing, chat sessions, checkpoints and real trace events.
+Add provider abstraction, structured outputs, Router/Catalog/Response agents, conditional LangGraph routing, chat sessions, checkpoints and real trace events. The agent roles, shared state, routing, data contracts, and prompt/skill wiring for this phase are specified in `docs/agents.md`; the per-capability contracts live in `agentic/skills/`.
 
 ## Phase 6 - budget, review and recommendations
 
