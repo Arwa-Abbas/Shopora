@@ -2,247 +2,400 @@
 
 **An agentic fashion shopping assistant, built one runnable phase at a time.**
 
-Shopora is designed to help people find and compare fashion products using a catalog grounded in the Amazon Reviews 2023 Fashion dataset. The application pairs a Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph workflows. It runs locally without Docker.
+Shopora helps people find and compare fashion products through a conversational,
+multi-agent workflow grounded in the Amazon Reviews 2023 Fashion dataset. It pairs a
+Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph agents, and runs
+locally without Docker.
 
-> **Current scope:** The dashboard, database foundation, ingestion pipeline, PostgreSQL catalog search, the data-backed Discover experience, and the Phase 5 agent workflow behind `POST /api/chat` are implemented. The chat *page* is not wired to that endpoint yet, and account features come later. Dataset prices are historical observations, not current offers or inventory.
+> **Current scope.** The dashboard, database foundation, streaming ingestion pipeline,
+> PostgreSQL catalog search, the data-backed Discover experience, and the agent workflow
+> behind `POST /api/chat` (Router → Catalog → Response, with a live trace panel) are
+> implemented. Budget/review/recommendation agents, MCP tools, accounts, and the cart come
+> in later phases. Dataset prices are historical observations from 2023, not live offers,
+> stock, or current prices.
 
 ## Features and status
 
 | Area | Available now | Planned |
 | --- | --- | --- |
-| Dashboard | Chat preview, data-backed Discover catalog, product/review details, collapsible navigation, Settings, light/dark mode, chat-only agent trace panel | Agent-backed shopping flows |
-| API | FastAPI health/readiness, catalog search, filters, product details, reviews, chat, and API docs | Missions and cart endpoints |
-| Data | PostgreSQL schema, migrations, demo seed, streaming Amazon Fashion import, weighted full-text index | Embeddings and evaluation data |
-| Agents | Router/Catalog/Response agents on LangGraph with conditional routing, Gemini provider, typed catalog tools, and per-run trace events | Budget, review, recommendation and cart agents; memory; MCP |
+| Dashboard | Live agent chat wired to the backend, data-backed Discover catalog, product/review details, real-time agent trace panel, collapsible navigation, Settings, light/dark mode | Missions, comparisons, saved items, cart UI |
+| API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat`, interactive API docs | Missions, recommendations, cart, SSE trace stream |
+| Agents | Router / Catalog / Response on LangGraph with conditional routing, a provider abstraction (Gemini or deterministic), typed catalog tools, structured outputs, and per-run trace events | Budget, review, recommendation, comparison and cart agents; memory; MCP |
+| Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index | Activated pgvector embeddings and evaluation data |
 
-The chat UI is currently a preview. It saves conversations in the browser; it does not generate product recommendations yet.
+## Technology
 
-## Stack and repository layout
-
-- **Frontend:** Next.js, React, TypeScript
-- **Backend:** Python, FastAPI, SQLAlchemy, Alembic
-- **Agents:** LangChain and LangGraph where orchestration is needed
-- **Database:** local PostgreSQL; pgvector is planned for Phase 4
+- **Frontend:** Next.js, React, TypeScript, Tailwind
+- **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic
+- **Agents:** LangGraph and LangChain-core; Google Gemini via REST (optional)
+- **Database:** local PostgreSQL 16/17; pgvector for semantic retrieval (optional, deferred)
 
 ```text
 Shopora/
-├── agentic/                 # Graph state and workflows
+├── agentic/                 # LangGraph workflow, agents, prompts, tools, providers
+│   ├── agents/              #   router / catalog / response + deterministic intent rules
+│   ├── models/              #   LLM provider abstraction (Gemini + fallback)
+│   ├── prompts/             #   versioned, schema-validated prompt JSON
+│   ├── tools/               #   typed adapters over the backend service layer
+│   ├── skills/              #   per-capability SKILL.md contracts
+│   └── workflows/           #   typed state and the compiled graph
 ├── backend/
-│   ├── app/                 # API, configuration, models, migrations, seed
-│   ├── pipelines/           # Ingestion, preprocessing, indexing
+│   ├── app/                 #   API, config, models, migrations, services, seed
+│   ├── pipelines/           #   ingestion, preprocessing, indexing
 │   └── tests/
-├── database/                # Database notes
-├── docs/                    # Architecture and implementation plan
+├── docs/                    # architecture, agents, decisions, implementation plan
 ├── frontend/                # Next.js application
-├── .env.example             # Safe configuration template
+├── .env.example             # safe configuration template
 ├── pyproject.toml
 └── README.md
 ```
 
-`dataset/`, `tmp/`, `.env`, `.venv/`, installed packages, and generated output stay local and are excluded by `.gitignore`.
+`dataset/`, `tmp/`, `.env`, `.venv/`, `node_modules/`, and generated output stay local and
+are excluded by `.gitignore`.
 
-## Local setup (Windows Command Prompt)
+---
 
-### 1. Install prerequisites
+## Prerequisites
 
-- Python 3.12 or 3.13
-- Node.js 22 or newer, with npm
-- PostgreSQL 16 or 17 installed locally and running
-- Git
+- **Python** 3.12 or 3.13
+- **Node.js** 22 or newer, with npm
+- **PostgreSQL** 16 or 17, installed locally and running
+- **Git**
 
-Use **Command Prompt (`cmd.exe`)** from the repository root for the commands below. If `psql` is not on PATH, use its full path, such as `"C:\Program Files\PostgreSQL\17\bin\psql.exe"`. PostgreSQL's port may be `5432` or a custom value such as `5433`.
+Every command below is given for both **Windows (Command Prompt)** and **Linux / macOS
+(bash/zsh)**. Run them from the repository root unless noted. PostgreSQL's port may be
+`5432` or a custom value such as `5433`; substitute yours throughout.
 
-### 2. Create the Shopora database
+> If `psql` is not on your `PATH`, call it by full path — e.g.
+> `"C:\Program Files\PostgreSQL\17\bin\psql.exe"` on Windows, or
+> `/usr/lib/postgresql/17/bin/psql` on Linux.
 
-Connect as the PostgreSQL administrator using the password you chose when installing PostgreSQL. Replace `5432` with your server's port:
+---
 
+## Quick start
+
+### 1. Clone
+
+```bash
+git clone https://github.com/Arwa-Abbas/Shopora.git
+cd Shopora
+```
+
+### 2. Create the database and role
+
+Connect as the PostgreSQL administrator (the `postgres` superuser):
+
+**Windows**
 ```bat
 psql -h localhost -p 5432 -U postgres -d postgres
 ```
+**Linux / macOS**
+```bash
+psql -h localhost -p 5432 -U postgres -d postgres
+```
 
-At the `postgres=#` prompt, run these statements separately:
+At the `postgres=#` prompt, run each statement separately, then `\q`:
 
 ```sql
 CREATE ROLE shopora WITH LOGIN PASSWORD 'shopora_dev';
 CREATE DATABASE shopora OWNER shopora;
-\q
 ```
 
-This creates a separate development user. It does not change the `postgres` account. If the role or database already exists, skip its `CREATE` statement. If connecting to `postgres` fails because that database does not exist, connect with `-d template1` and run the same SQL there.
+This creates a dedicated development user and leaves the `postgres` account untouched. If
+the role or database already exists, skip its `CREATE`. If connecting to `postgres` fails,
+connect with `-d template1` and run the same SQL there.
 
 ### 3. Configure environment and install dependencies
 
+**Windows**
 ```bat
 copy .env.example .env
 python -m venv .venv
 .venv\Scripts\activate.bat
 python -m pip install -e ".[dev]"
 ```
+**Linux / macOS**
+```bash
+cp .env.example .env
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+```
 
-Edit **only your local `.env`** so `DATABASE_URL` uses the correct PostgreSQL port and the `shopora` role password. For a server on port `5433`:
+Edit **only your local `.env`** so `DATABASE_URL` points at the right port and password.
+For a server on port `5433`:
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg://shopora:shopora_dev@localhost:5433/shopora
 ```
 
-Keep `.env` out of Git. `.env.example` remains a generic template for new clones.
+`.env` is git-ignored; `.env.example` stays a generic template.
 
-### 4. Apply schema and seed
+### 4. Apply the schema and seed
 
-From the repository root with the virtual environment active:
+The migration chain is `… → 0003 → 0005 (chat) → 0004 (pgvector, deferred head)`. Upgrade to
+the **chat** revision, which applies everything except the optional pgvector step:
 
+**Windows**
 ```bat
-python -m alembic -c backend\alembic.ini upgrade head
+python -m alembic -c backend\alembic.ini upgrade 20261109_0005
+python -m backend.app.db.seed
+```
+**Linux / macOS**
+```bash
+python -m alembic -c backend/alembic.ini upgrade 20261109_0005
 python -m backend.app.db.seed
 ```
 
-The seed is safe to rerun. It adds system metadata and three clearly marked demo products without prices. Raw dataset import is a separate step.
+> **Why not `upgrade head`?** The head migration enables pgvector (`CREATE EXTENSION
+> vector`), which requires a superuser and a loadable extension. Chat and catalog search do
+> not need it, so upgrading to `20261109_0005` keeps setup unblocked. Enable pgvector later
+> (see [Optional: vector retrieval](#optional-vector-retrieval)).
 
-### 5. Start backend and frontend
+The seed is safe to rerun. It inserts system metadata and three clearly marked demo
+products without prices. The raw dataset import is a separate, explicit step.
 
-In **Command Prompt 1**, from the repository root:
+### 5. Configure the agent workflow
 
-```bat
-.venv\Scripts\activate.bat
-python -m uvicorn backend.app.main:app --reload --port 8000
-```
-
-In **Command Prompt 2**, from the repository root:
-
-```bat
-cd frontend
-npm ci
-npm run dev
-```
-
-Open [Shopora](http://localhost:3000), the [API readiness endpoint](http://localhost:8000/api/health), or the [interactive API docs](http://localhost:8000/docs). The dashboard can load without a dataset, but the backend health indicator needs a working database connection.
-
-## Configure the agent workflow
-
-The agent workflow runs in two modes, chosen in `.env`:
+The workflow runs in two modes, selected in `.env`:
 
 ```dotenv
-# Deterministic: no API key, no network calls. Routing and replies still work.
+# Deterministic: no API key, no network. Routing and replies still work.
 LLM_PROVIDER=none
 
-# Gemini: the LLM normalizes intent and writes replies.
+# Gemini: the LLM normalizes intent and writes the reply prose.
 LLM_PROVIDER=gemini
 LLM_MODEL=gemini-3.1-flash-lite
 LLM_API_KEY=your-key-here
 ```
 
-Model IDs change between Gemini releases, so confirm the one your key accepts before
+Gemini model IDs change between releases, so confirm the one your key accepts before
 starting the API:
 
-```bat
+```bash
 python -m agentic.models.check
 ```
 
-That lists every model your key can call, flags the configured one, and sends a one-word
-test prompt. If `LLM_MODEL` is wrong the command says so; set it to an ID from the list.
+It lists every model your key can call, flags the configured one, and sends a one-word test
+prompt. If `LLM_MODEL` is wrong it says so — set it to an ID from the list.
 
-Deterministic code always owns filters, constraints and ranking. The LLM only classifies
-intent and writes prose grounded in retrieved facts, so a provider outage degrades the
-wording rather than breaking the turn or inventing products.
+> **Design note.** Deterministic code always owns filtering, constraints, and ranking. The
+> LLM only classifies intent and writes prose grounded in retrieved facts, so a provider
+> outage degrades the wording rather than breaking the turn or inventing products.
 
-Try it once the API is running:
+### 6. Start the backend and frontend
 
+Use two terminals.
+
+**Terminal 1 — API**
+
+Windows
+```bat
+.venv\Scripts\activate.bat
+python -m uvicorn backend.app.main:app --reload --port 8000
+```
+Linux / macOS
+```bash
+source .venv/bin/activate
+python -m uvicorn backend.app.main:app --reload --port 8000
+```
+
+**Terminal 2 — frontend** (same on every platform)
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the app at **http://localhost:3000**, the readiness probe at
+**http://localhost:8000/api/health**, or the interactive docs at
+**http://localhost:8000/docs**. The dashboard loads without a dataset, but the health
+indicator needs a working database connection.
+
+### 7. Try the assistant
+
+In the chat, start with `hi` (routes to small talk), then try
+`running shoes under $40 with good reviews` to see grounded product cards and the agent
+trace panel populate. Or call the API directly:
+
+**Windows**
 ```bat
 curl.exe -X POST http://localhost:8000/api/chat -H "Content-Type: application/json" -d "{\"message\":\"running shoes under $40 with good reviews\"}"
+```
+**Linux / macOS**
+```bash
+curl -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"running shoes under $40 with good reviews"}'
 ```
 
 The response carries the reply, grounded candidates, the route taken, and the full agent
 trace for that run.
 
+---
+
 ## Amazon Fashion dataset and import
 
-The importer reads **two separate JSONL files** from the [Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023). Download them into the ignored `dataset/` directory if they are not already present:
+The importer reads **two JSONL files** from the
+[Amazon Reviews 2023 dataset](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023).
+Download them into the git-ignored `dataset/` directory:
 
+**Windows**
 ```bat
 mkdir dataset
 curl.exe -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/main/raw/meta_categories/meta_Amazon_Fashion.jsonl?download=true" -o "dataset\meta_Amazon_Fashion.jsonl"
 curl.exe -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/main/raw/review_categories/Amazon_Fashion.jsonl?download=true" -o "dataset\Amazon_Fashion.jsonl"
 ```
+**Linux / macOS**
+```bash
+mkdir -p dataset
+curl -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/main/raw/meta_categories/meta_Amazon_Fashion.jsonl?download=true" -o "dataset/meta_Amazon_Fashion.jsonl"
+curl -L "https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023/resolve/main/raw/review_categories/Amazon_Fashion.jsonl?download=true" -o "dataset/Amazon_Fashion.jsonl"
+```
 
 | Stage | Input file | Destination |
 | --- | --- | --- |
 | Metadata | `meta_Amazon_Fashion.jsonl` | `products`, `product_images` |
-| Reviews | `Amazon_Fashion.jsonl` | `reviews`, linked to products by `parent_asin` |
+| Reviews | `Amazon_Fashion.jsonl` | `reviews`, linked by `parent_asin` |
 
-**Run metadata to completion before reviews.** In Command Prompt from the repository root, with the virtual environment active:
+**Run metadata to completion before reviews** (paths differ only by separator):
 
+**Windows**
 ```bat
 python -m backend.pipelines.ingestion.amazon_fashion --stage metadata
 python -m backend.pipelines.ingestion.amazon_fashion --stage reviews --report data\evaluation\results\review-ingestion.json
 ```
+**Linux / macOS**
+```bash
+python -m backend.pipelines.ingestion.amazon_fashion --stage metadata
+python -m backend.pipelines.ingestion.amazon_fashion --stage reviews --report data/evaluation/results/review-ingestion.json
+```
 
-Wait for `"complete": true` after each stage. The importer commits batches of 500 lines with a byte-offset checkpoint; rerunning the same command resumes after the last committed batch. Use `--limit 500` for a small metadata trial or `--batch-size 100` to change batch size. If the source file has changed, `--restart-stage` rereads it from the start with idempotent upserts. Reviews without a matching product are counted as orphans and skipped; the report also records invalid rows and missing metadata fields. The full import can take substantial time and disk space. It never runs during API startup.
+Wait for `"complete": true` after each stage. The importer commits batches of 500 lines
+with a byte-offset checkpoint and resumes after the last committed batch on rerun. Use
+`--limit 500` for a small trial or `--batch-size 100` to change batch size. `--restart-stage`
+re-reads from the start with idempotent upserts. Orphan reviews (no matching product) are
+counted and skipped; the report also records invalid rows and missing fields. The full
+import takes significant time and disk space and never runs during API startup.
 
-## Check the database
+---
 
-Use the port from your `.env` in each `psql` command. These examples use **5433**:
+## Inspect the database
 
-```bat
+Use your `.env` port (examples use `5433`). `psql` is identical across platforms:
+
+```bash
 psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT version_num FROM alembic_version;"
-psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT stage, line_number, next_offset, source_size, stats->>'invalid' AS invalid, stats->>'orphaned' AS orphaned FROM ingestion_checkpoints ORDER BY stage;"
 psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT source, count(*) FROM products GROUP BY source;"
 psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT count(*) AS reviews FROM reviews;"
+psql -h localhost -p 5433 -U shopora -d shopora -c "SELECT count(*) AS chat_sessions FROM chat_sessions;"
 ```
 
-For a completed stage, `next_offset` equals `source_size`. Use `psql -h localhost -p 5433 -U shopora -d shopora` for an interactive session; `\dt` lists tables and `\q` exits. A Command Prompt import already running when `.env` changes keeps its original connection until restarted.
+Open an interactive session with
+`psql -h localhost -p 5433 -U shopora -d shopora`; `\dt` lists tables and `\q` exits.
 
-## Verify the project
+---
 
-### Vector retrieval setup
+## Optional: vector retrieval
 
-The vector migration requires pgvector in the same PostgreSQL server that hosts Shopora. The current local server is PostgreSQL 17 on port 5433. The official v0.8.7 source was built and installed from `tmp/pgvector-v0.8.7`, but Windows Application Control currently blocks PostgreSQL from loading its `vector.dll`. Have an authorized system administrator resolve the policy decision before continuing. The installation command, if needed on another machine, is:
+Semantic and hybrid retrieval need the **pgvector** extension in the same PostgreSQL server.
+It is deferred by design: everything else works without it, and the retrieval endpoint
+returns `503` until it is enabled.
 
-```bat
-call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
-set "PGROOT=C:\Program Files\PostgreSQL\17"
-cd /d "C:\Arwa\FAST\Semester 7 (Fall 2026)\Agentic AI\shopping assistant\tmp\pgvector-v0.8.7"
-nmake /F Makefile.win install
+**1. Enable the extension (superuser, once).** Connect as `postgres` to the `shopora`
+database and run:
+
+```sql
+CREATE EXTENSION vector;
 ```
 
-Then from the repository root, enable the extension in the Shopora database using a PostgreSQL administrator connection if the application role lacks extension privileges, and run:
+If pgvector is not yet installed in the server, install it first:
 
+- **Linux** — `sudo apt install postgresql-17-pgvector` (Debian/Ubuntu) or build from
+  [pgvector/pgvector](https://github.com/pgvector/pgvector) with `make && sudo make install`.
+- **macOS** — `brew install pgvector`, or build from source against your PostgreSQL.
+- **Windows** — build from `tmp/pgvector-v0.8.7` with MSVC:
+  ```bat
+  call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+  set "PGROOT=C:\Program Files\PostgreSQL\17"
+  cd /d tmp\pgvector-v0.8.7
+  nmake /F Makefile.win install
+  ```
+  Note: some managed Windows machines block PostgreSQL from loading `vector.dll` via
+  Application Control; an administrator must allow it.
+
+**2. Apply the vector migration and index a slice.**
+
+**Windows**
 ```bat
-.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-.venv\Scripts\python.exe -m pip install -e ".[retrieval]"
-.venv\Scripts\python.exe -m backend.pipelines.indexing.product_embeddings --limit 1000
+python -m alembic -c backend\alembic.ini upgrade head
+python -m pip install -e ".[retrieval]"
+python -m backend.pipelines.indexing.product_embeddings --limit 1000
+```
+**Linux / macOS**
+```bash
+python -m alembic -c backend/alembic.ini upgrade head
+python -m pip install -e ".[retrieval]"
+python -m backend.pipelines.indexing.product_embeddings --limit 1000
 ```
 
-The first embedding run downloads the pinned model. The indexer scans a bounded number of products and skips unchanged vectors on rerun. Full catalog indexing is an explicit longer job. To compare retrieval modes, provide a JSON array of `{"query": "walking shoe", "relevant_asins": ["..."]}` judgments to `python -m backend.pipelines.indexing.evaluate_retrieval judgments.json --k 10`.
+The first run downloads the pinned CPU embedding model and skips unchanged vectors on
+rerun. To compare retrieval modes, pass a JSON array of
+`{"query": "walking shoe", "relevant_asins": ["..."]}` judgments to
+`python -m backend.pipelines.indexing.evaluate_retrieval judgments.json --k 10`.
 
-From the repository root with the virtual environment active:
+---
 
+## Quality checks
+
+**Backend** (repo root, venv active)
+
+Windows
 ```bat
-python -m alembic -c backend\alembic.ini check
 python -m pytest
 python -m ruff check backend agentic
+python -m alembic -c backend\alembic.ini heads
+```
+Linux / macOS
+```bash
+python -m pytest
+python -m ruff check backend agentic
+python -m alembic -c backend/alembic.ini heads
 ```
 
-From `frontend/`:
-
-```bat
+**Frontend** (from `frontend/`, same on every platform)
+```bash
 npm run lint
 npm run build
 ```
 
+---
+
 ## Roadmap
 
-Checked items describe code in this repository. Data import completion is tracked separately because it runs on each developer's local database.
+Checked items describe code in this repository. Dataset import and pgvector activation are
+tracked separately because they run on each developer's local machine.
 
 - [x] **Phase 1 — foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
-- [x] **Phase 2 — catalog foundation:** relational schema, streaming metadata/review importer, checkpoints, upserts, quality reporting, demo catalog seed.
+- [x] **Phase 2 — catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
 - [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
-- [ ] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation.
-- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted chat sessions.
+- [~] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation — code complete; pgvector activation deferred.
+- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted chat sessions, wired dashboard.
 - [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
 - [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
 - [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.
 - [ ] **Phase 9 — product polish:** comparisons, SSE traces, responsive and accessibility work.
-- [ ] **Phase 10 — evaluation and release:** metrics, reproducible demos, deployment packaging including Docker.
+- [ ] **Phase 10 — evaluation and release:** metrics, reproducible demos, deployment packaging.
 - [ ] **Phase 11 — optional visual search.**
 
-For phase acceptance details, see [the implementation plan](docs/implementation-plan.md) and [architecture notes](docs/architecture.md).
+## Documentation
+
+- [Architecture](docs/architecture.md) — system design, data flow, layer ownership, agentic core.
+- [Agents](docs/agents.md) — agent roles, shared state, routing, data contracts.
+- [Decisions](docs/decisions.md) — the architecture decision record.
+- [Implementation plan](docs/implementation-plan.md) — phased plan and per-phase exit criteria.
+
+## Authors
+
+Arwa Abbas (23K-0721) and Batool Kazmi (23K-0672) — BCS-7A, FAST School of Computing
+(Karachi). Agentic AI course project, Fall 2026.
