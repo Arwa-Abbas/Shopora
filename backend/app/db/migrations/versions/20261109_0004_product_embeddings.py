@@ -1,7 +1,12 @@
 """Store versioned product vectors in pgvector.
 
 Revision ID: 20261109_0004
-Revises: 20261109_0003
+Revises: 20261109_0005
+
+This is the chain head and is intentionally applied last: it needs the pgvector
+extension, which a superuser must enable first (CREATE EXTENSION vector). The chat
+tables in 0005 do not depend on it, so `alembic upgrade 20261109_0005` brings up
+everything except vector retrieval.
 """
 
 from collections.abc import Sequence
@@ -12,7 +17,7 @@ from alembic import op
 from backend.app.db.models.catalog import Vector384
 
 revision: str = "20261109_0004"
-down_revision: str | None = "20261109_0003"
+down_revision: str | None = "20261109_0005"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,7 +1,7 @@
 """Add chat sessions and messages for the agent workflow.
 
 Revision ID: 20261109_0005
-Revises: 20261109_0004
+Revises: 20261109_0003
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "20261109_0005"
-down_revision: str | None = "20261109_0004"
+down_revision: str | None = "20261109_0003"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
