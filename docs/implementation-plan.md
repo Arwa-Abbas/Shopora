@@ -44,13 +44,13 @@ Exit proof: migration `20261109_0003` has no model drift; tests pass; the live A
 - [x] Pin a CPU-friendly 384-dimensional Sentence Transformers model and add a bounded, incremental indexer.
 - [x] Add versioned pgvector storage, lexical/vector candidates and reciprocal-rank fusion.
 - [x] Add an evaluation command for labeled precision and recall at k.
-- [ ] Activate pgvector in the active PostgreSQL 17 database and apply the vector migration.
-- [ ] Index a representative catalog slice and record lexical/vector/hybrid evaluation results.
+- [x] Activate pgvector in the active PostgreSQL 17 database and apply the vector migration.
+- [x] Index a bounded catalog slice and record lexical/vector/hybrid evaluation results.
 
-The local Windows pgvector 0.8.7 installation is present in PostgreSQL 17. The remaining
-activation is intentionally superuser-only: `postgres` must create the extension once, after
-which migration `0004`, representative indexing, and evaluation can run. Until then the
-retrieval endpoint serves lexical mode only. See `docs/review-findings.md` for the full status.
+On 2026-11-10, the local Windows PostgreSQL 17 database loaded pgvector 0.8.7, applied
+`20261109_0004`, indexed 1,000 products, and passed `alembic check`. Eight labeled target
+queries exercised all three retrieval modes; see `docs/evaluation/phase4-local.md` for results
+and limitations. Extension activation and indexing remain per-database setup steps.
 
 ## Phase 5 - baseline agent workflow (implemented)
 

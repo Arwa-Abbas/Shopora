@@ -12,14 +12,14 @@ Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain 
 | Dashboard | Live agent chat wired to the backend, data-backed Discover catalog, product/review details, real-time agent trace panel, collapsible navigation, Settings, light/dark mode | Missions, comparisons, saved items, cart UI |
 | API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat`, interactive API docs | Missions, recommendations, cart, SSE trace stream |
 | Agents | Router / Catalog / Response on LangGraph with conditional routing, a provider abstraction (Gemini or deterministic), typed catalog tools, structured outputs, and per-run trace events | Budget, review, recommendation, comparison and cart agents; memory; MCP |
-| Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index | Activated pgvector embeddings and evaluation data |
+| Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index, pgvector retrieval and evaluation tools | Full-catalog embedding coverage |
 
 ## Technology
 
 - **Frontend:** Next.js, React, TypeScript, Tailwind
 - **Backend:** Python 3.12+, FastAPI, SQLAlchemy 2, Alembic, Pydantic
 - **Agents:** LangGraph and LangChain-core; Google Gemini via REST (optional)
-- **Database:** local PostgreSQL 16/17; pgvector for semantic retrieval (optional, deferred)
+- **Database:** local PostgreSQL 16/17; pgvector for semantic retrieval (enabled on the verified PostgreSQL 17 setup)
 
 ```text
 Shopora/
@@ -124,8 +124,8 @@ DATABASE_URL=postgresql+psycopg://shopora:shopora_dev@localhost:5433/shopora
 
 ### 4. Apply the schema and seed
 
-The migration chain is `… → 0003 → 0005 (chat) → 0004 (pgvector, deferred head)`. Upgrade to
-the **chat** revision, which applies everything except the optional pgvector step:
+The migration chain is `… → 0003 → 0005 (chat) → 0004 (pgvector head)`. If pgvector has not
+been enabled in this database yet, upgrade to the **chat** revision first:
 
 **Windows**
 ```bat
@@ -138,10 +138,9 @@ python -m alembic -c backend/alembic.ini upgrade 20261109_0005
 python -m backend.app.db.seed
 ```
 
-> **Why not `upgrade head`?** The head migration enables pgvector (`CREATE EXTENSION
-> vector`), which requires a superuser and a loadable extension. Chat and catalog search do
-> not need it, so upgrading to `20261109_0005` keeps setup unblocked. Enable pgvector later
-> (see [Optional: vector retrieval](#optional-vector-retrieval)).
+> **When to use `upgrade head`:** After a database superuser enables pgvector, run it to apply
+> the vector table and index. Before that, `20261109_0005` brings up chat and catalog search.
+> See [Optional: vector retrieval](#optional-vector-retrieval).
 
 The seed is safe to rerun. It inserts system metadata and three clearly marked demo
 products without prices. The raw dataset import is a separate, explicit step.
@@ -291,8 +290,9 @@ Open an interactive session with
 
 Semantic and hybrid retrieval need the **pgvector** extension in the same PostgreSQL server.
 Everything else works without it, and the retrieval endpoint returns `503` until it is enabled.
-On the verified Windows setup, pgvector 0.8.7 is installed in PostgreSQL 17; only the one-time
-superuser activation remains.
+On the verified Windows PostgreSQL 17 setup, pgvector 0.8.7 is activated, migration
+`20261109_0004` is applied, and 1,000 products are embedded. Each new database still needs
+its own one-time superuser activation and indexing run.
 
 **1. Enable the extension (superuser, once).** Connect as `postgres` to the `shopora`
 database and run:
@@ -301,7 +301,13 @@ database and run:
 CREATE EXTENSION IF NOT EXISTS vector;
 ```
 
-For the local Windows setup, the equivalent password-prompting command is:
+For Windows **Command Prompt**, use:
+
+```bat
+"C:\Program Files\PostgreSQL\17\bin\psql.exe" -h localhost -p 5433 -U postgres -d shopora -c "CREATE EXTENSION IF NOT EXISTS vector;"
+```
+
+For **PowerShell**, use:
 
 ```powershell
 & 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -h localhost -p 5433 -U postgres -d shopora -c 'CREATE EXTENSION IF NOT EXISTS vector;'
@@ -338,9 +344,12 @@ python -m backend.pipelines.indexing.product_embeddings --limit 1000
 ```
 
 The first run downloads the pinned CPU embedding model and skips unchanged vectors on
-rerun. To compare retrieval modes, pass a JSON array of
+rerun. `--limit 1000` is a bounded first slice; raise the limit to expand coverage.
+To compare retrieval modes, pass a JSON array of
 `{"query": "walking shoe", "relevant_asins": ["..."]}` judgments to
 `python -m backend.pipelines.indexing.evaluate_retrieval judgments.json --k 10`.
+The verified local run and its limitations are recorded in
+[`docs/evaluation/phase4-local.md`](docs/evaluation/phase4-local.md).
 
 ---
 
@@ -371,13 +380,13 @@ npm run build
 
 ## Roadmap
 
-Checked items describe code in this repository. Dataset import and pgvector activation are
-tracked separately because they run on each developer's local machine.
+Checked items describe code in this repository and verification on the local PostgreSQL 17
+setup. Dataset import and pgvector activation must be repeated on each developer's machine.
 
 - [x] **Phase 1 — foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
 - [x] **Phase 2 — catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
 - [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
-- [~] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation — code complete; pgvector activation deferred.
+- [x] **Phase 4 — retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
 - [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
 - [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
 - [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.

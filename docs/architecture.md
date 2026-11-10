@@ -114,10 +114,10 @@ stored `model_version` guards against mixing vectors from different models. Retr
 is measured offline with Precision@K / Recall@K against labelled judgments
 (`backend/pipelines/indexing/evaluate_retrieval.py`).
 
-> **pgvector activation:** v0.8.7 is installed for PostgreSQL 17 on the target Windows machine.
-> Creating an extension is deliberately restricted to a database superuser, so `postgres` must
-> run `CREATE EXTENSION IF NOT EXISTS vector` once before the application role applies migration
-> `0004`. Vector/hybrid retrieval returns 503 until then; lexical search is unaffected.
+> **pgvector activation:** v0.8.7 is active on the verified Windows PostgreSQL 17 database;
+> migration `0004` and a bounded 1,000-product index were applied on 2026-11-10. A new database
+> still needs `CREATE EXTENSION IF NOT EXISTS vector` by a superuser before migration `0004`.
+> Vector/hybrid retrieval returns 503 before the table is configured; lexical search is unaffected.
 
 ## Agentic core (Phase 5, implemented)
 

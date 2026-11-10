@@ -5,22 +5,21 @@ against the proposal and the ShopPilot implementation blueprint. Overall the cod
 well-bounded, and faithful to the blueprint: `ruff` passes and all modules compile. The items
 below are the gaps worth addressing, ordered by priority.
 
+**2026-11-10 update:** Findings 1 and 2 are resolved on the local PostgreSQL 17 database.
+The extension and migration are active, 1,000 embeddings were indexed, and `alembic check`
+reports no new upgrade operations. See `docs/evaluation/phase4-local.md` for the retrieval run.
+
 ## Blockers / must-track
 
-1. **pgvector awaits one-time superuser activation (environment, not code).** The v0.8.7 files
-   are installed for PostgreSQL 17. The application role correctly cannot create extensions;
-   `postgres` must run `CREATE EXTENSION IF NOT EXISTS vector` once. Migration `0004`, indexing,
-   and retrieval evaluation follow that activation. Lexical search is unaffected.
+1. **Resolved on the local database: pgvector activation.** The v0.8.7 files are installed for
+   PostgreSQL 17. The `postgres` role enabled the extension on 2026-11-10; migration `0004`,
+   indexing, and retrieval evaluation then succeeded. New databases still need this step.
 
 ## Correctness / robustness
 
-2. **`alembic check` will report pending operations while 0004 is unapplied.** The live DB sits
-   at revision `0005`, so an `alembic check` sees `product_embeddings`
-   as a missing table. That is expected drift from an unapplied migration, not model drift — but
-   the Phase 4 exit proof ("no model drift") can only be demonstrated once the extension loads and
-   `upgrade head` succeeds. Separately, confirm the HNSW index and the custom `vector(384)` /
-   `TSVECTOR` types do not trip autogenerate once applied (custom `UserDefinedType`s are commonly
-   flagged); add them to Alembic's `compare_type`/ignore rules if they do.
+2. **Resolved: schema verification after `0004`.** The live DB is now at the vector head.
+   `alembic check` reports no new upgrade operations. Alembic registers the custom vector
+   type for reflection, so it compares the schema without an unknown-type warning.
 
 3. **Resolved: seed metadata now identifies Phase 4.**
 

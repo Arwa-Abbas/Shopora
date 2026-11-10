@@ -2,10 +2,15 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.dialects.postgresql.base import ischema_names
 
 from backend.app.core.config import get_settings
 from backend.app.db import models  # noqa: F401
 from backend.app.db.base import Base
+from backend.app.db.models.catalog import Vector384
+
+# Keep autogenerate aware of pgvector's reflected column type.
+ischema_names["vector"] = Vector384
 
 config = context.config
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
