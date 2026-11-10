@@ -50,6 +50,9 @@ class ShoppingState(TypedDict, total=False):
     candidates: list[dict[str, Any]]
     candidate_total: int
 
+    # Review output: parent_asin -> ReviewAnalysis payload
+    review_analyses: dict[str, Any]
+
     # Response output
     reply: str
 
