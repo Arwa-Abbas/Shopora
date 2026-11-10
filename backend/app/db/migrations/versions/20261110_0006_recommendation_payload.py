@@ -8,7 +8,7 @@ items with reasons, weights, sort method) plus the budget assessment and the
 per-product review analyses.
 
 Revision ID: 20261110_0006
-Revises: 20261109_0005
+Revises: 20261109_0004
 """
 
 from collections.abc import Sequence
@@ -18,7 +18,11 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "20261110_0006"
-down_revision: str | None = "20261109_0005"
+# NOTE: the revision numbers are not the chain order. 0004 (pgvector) was
+# re-parented onto 0005 when the chat tables were decoupled from it, so the
+# head before this migration is 0004, not 0005. Chaining onto 0005 would
+# fork the history into two heads and make "alembic upgrade head" ambiguous.
+down_revision: str | None = "20261109_0004"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
