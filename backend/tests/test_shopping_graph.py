@@ -187,6 +187,27 @@ def test_router_uses_the_llm_decision_when_a_provider_is_configured() -> None:
     assert "llm_succeeded" in event_types(state)
 
 
+def test_model_product_label_does_not_become_an_exact_category_filter() -> None:
+    provider = StubProvider(
+        json_payload={
+            "route": "search",
+            "search_query": "running shoes",
+            "constraints": {"category": "running shoes", "max_price": 60, "min_rating": 4},
+            "rationale": "user wants well rated running shoes",
+        }
+    )
+    search = fake_search()
+    state = run_turn(
+        AgentDeps(search_catalog=search, provider=provider),
+        message="Find running shoes under $60 with good reviews",
+        session_id="category-regression",
+    )
+
+    assert state["route"] == "search"
+    assert state["constraints"] == {"max_price": 60.0, "min_rating": 4.0}
+    assert search.calls[0][1] == state["constraints"]  # type: ignore[attr-defined]
+
+
 def test_provider_failure_falls_back_to_deterministic_routing() -> None:
     provider = StubProvider(fail=True)
     deps = AgentDeps(search_catalog=fake_search(), provider=provider, max_results=5)

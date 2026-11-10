@@ -158,6 +158,10 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
             )
 
     constraints = decision.constraints.to_dict()
+    # Dataset main_category values are broad (typically "AMAZON FASHION").
+    # Model-generated product labels such as "running shoes" are search terms,
+    # not exact database category values, so never apply them as a hard filter.
+    constraints.pop("category", None)
     trace.add(
         "router_decision",
         data={
