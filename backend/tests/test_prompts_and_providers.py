@@ -71,3 +71,107 @@ def test_node_trace_opens_and_closes_a_span() -> None:
         "node_completed",
     ]
     assert events[-1]["duration_ms"] is not None
+
+
+# -- Gemini model fallback ---------------------------------------------------
+
+
+class _FakeResponse:
+    """Minimal stand-in for an ``httpx.Response``."""
+
+    def __init__(self, status_code: int, payload: dict | None = None, text: str = "") -> None:
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text
+
+    def json(self) -> dict:
+        if self._payload is None:
+            raise ValueError("no json body")
+        return self._payload
+
+
+def _ok_body(text: str = "hello") -> dict:
+    return {
+        "candidates": [{"content": {"parts": [{"text": text}]}}],
+        "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 1},
+    }
+
+
+def test_gemini_candidate_chain_is_primary_first_and_deduped() -> None:
+    from agentic.models.gemini import GeminiProvider
+
+    provider = GeminiProvider(api_key="k", model="x", fallback_models=("x", "y", "y", "z"))
+    assert provider.models == ("x", "y", "z")
+    assert provider.model == "x"
+
+
+def test_build_provider_wires_the_fallback_chain() -> None:
+    provider = build_provider(
+        provider="gemini",
+        api_key="k",
+        model="primary",
+        timeout_seconds=1,
+        fallback_models="a, b ,,c",
+    )
+    assert isinstance(provider, GeminiProvider)
+    assert provider.models == ("primary", "a", "b", "c")
+
+
+def test_gemini_falls_back_when_primary_model_is_unavailable(monkeypatch) -> None:
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    calls: list[str] = []
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        calls.append(url)
+        if "primary-model" in url:
+            return _FakeResponse(404, text="models/primary-model is not found")
+        return _FakeResponse(200, payload=_ok_body("hi"))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(
+        api_key="k", model="primary-model", fallback_models=("good-model",)
+    )
+
+    result = provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert result.text == "hi"
+    assert provider.model == "good-model"  # the working model is pinned
+    assert result.model == "good-model"
+    assert len(calls) == 2
+
+    # The next turn starts directly at the working model; no repeated 404.
+    provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert len(calls) == 3
+
+
+def test_gemini_raises_when_no_configured_model_is_available(monkeypatch) -> None:
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    monkeypatch.setattr(
+        httpx, "post", lambda url, headers, json, timeout: _FakeResponse(404, text="not found")
+    )
+    provider = gem.GeminiProvider(api_key="k", model="a", fallback_models=("b",))
+    with pytest.raises(LLMError):
+        provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+
+
+def test_gemini_does_not_burn_fallback_on_a_non_model_error(monkeypatch) -> None:
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    calls: list[str] = []
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        calls.append(url)
+        return _FakeResponse(500, text="internal server error")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(api_key="k", model="a", fallback_models=("b",))
+    with pytest.raises(LLMError):
+        provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert len(calls) == 1  # a 500 is not a model problem; keep the fallback for real ones

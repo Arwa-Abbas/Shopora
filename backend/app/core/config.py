@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     llm_model: str = ""
     llm_api_key: str = ""
     llm_timeout_seconds: float = 30.0
+    # Models tried in order when the primary llm_model is unavailable for the
+    # key/endpoint. Comma-separated; blank uses the provider's built-in 2.5 chain.
+    llm_fallback_models: str = "gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash"
 
     # Maximum catalog candidates an agent may retrieve per turn.
     agent_max_results: int = 8

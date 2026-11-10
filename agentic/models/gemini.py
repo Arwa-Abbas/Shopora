@@ -4,6 +4,13 @@ Implemented with ``httpx`` rather than a vendor SDK to keep the dependency
 surface small and the request shape explicit. Structured output uses Gemini's
 native JSON mode (``responseMimeType`` + ``responseSchema``) so the router gets
 parseable output instead of prose wrapped in code fences.
+
+Model fallback: a primary model is tried first, and if the API reports that
+model is unavailable for this key/endpoint (a new release renamed it, or the
+key lacks access), the provider automatically retries with the configured
+fallback models before giving up. This keeps the turn on the LLM path instead
+of silently dropping to the deterministic template because of one stale model
+id. The first model that works is remembered for the rest of the process.
 """
 
 from __future__ import annotations
@@ -15,13 +22,29 @@ from agentic.models.base import LLMError, LLMProvider, LLMResult, LLMUsage
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
 
-#: Default model. Override with LLM_MODEL in .env; run
+#: Default primary model. Override with LLM_MODEL in .env; run
 #: ``python -m agentic.models.check`` to list the IDs your key can actually use.
-DEFAULT_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_MODEL = "gemini-2.5-flash"
+
+#: Tried in order when the primary model is unavailable. A 2.5 model is the
+#: safe anchor: widely available for ``generateContent`` on current keys.
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
+
+
+class ModelUnavailableError(LLMError):
+    """The requested model id is not available for this key/endpoint.
+
+    Distinct from a generic :class:`LLMError` so the provider knows a *different
+    model* might succeed, whereas a network failure or a bad request would not.
+    """
 
 
 class GeminiProvider(LLMProvider):
-    """Calls Gemini's ``generateContent`` endpoint."""
+    """Calls Gemini's ``generateContent`` endpoint with model fallback."""
 
     name = "gemini"
 
@@ -30,20 +53,59 @@ class GeminiProvider(LLMProvider):
         *,
         api_key: str,
         model: str = DEFAULT_MODEL,
+        fallback_models: tuple[str, ...] | list[str] = (),
         timeout_seconds: float = 30.0,
     ) -> None:
         if not api_key:
             raise LLMError("Gemini provider requires an API key")
         self._api_key = api_key
-        self.model = model
         self._timeout = timeout_seconds
+        # Ordered, de-duplicated candidate chain: primary first, then fallbacks.
+        chain: list[str] = []
+        for candidate in [model or DEFAULT_MODEL, *fallback_models]:
+            name = (candidate or "").strip()
+            if name and name not in chain:
+                chain.append(name)
+        self._candidates: tuple[str, ...] = tuple(chain)
+        #: Index of the candidate currently in use (advanced on fallback).
+        self._active = 0
+
+    @property
+    def model(self) -> str:
+        """The model currently in use (the active candidate)."""
+        return self._candidates[self._active]
+
+    @property
+    def models(self) -> tuple[str, ...]:
+        """The full candidate chain, primary first."""
+        return self._candidates
 
     # -- internals -----------------------------------------------------------
 
-    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _is_model_unavailable(status_code: int, detail: str) -> bool:
+        """Does this HTTP error mean *this model id* is the problem?"""
+        if status_code == 404:
+            return True
+        if status_code in (400, 403):
+            low = detail.lower()
+            return any(
+                phrase in low
+                for phrase in (
+                    "not found",
+                    "not supported",
+                    "unsupported",
+                    "does not exist",
+                    "unknown name",
+                    "is not available",
+                )
+            )
+        return False
+
+    def _request(self, model: str, payload: dict[str, Any]) -> dict[str, Any]:
         import httpx
 
-        url = f"{API_ROOT}/models/{self.model}:generateContent"
+        url = f"{API_ROOT}/models/{model}:generateContent"
         try:
             response = httpx.post(
                 url,
@@ -58,14 +120,35 @@ class GeminiProvider(LLMProvider):
             raise LLMError(f"Gemini request failed: {exc}") from exc
 
         if response.status_code != 200:
-            # Surface the API's own message; it names a bad model id precisely.
-            raise LLMError(
-                f"Gemini returned HTTP {response.status_code}: {response.text[:300]}"
-            )
+            detail = response.text[:300]
+            if self._is_model_unavailable(response.status_code, detail):
+                raise ModelUnavailableError(
+                    f"model {model!r} unavailable (HTTP {response.status_code}): {detail}"
+                )
+            # Surface the API's own message for any other failure.
+            raise LLMError(f"Gemini returned HTTP {response.status_code}: {detail}")
         try:
             return response.json()
         except ValueError as exc:
             raise LLMError("Gemini returned a non-JSON body") from exc
+
+    def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Call the active model, falling back through the chain on an
+        unavailable-model error. Remembers the first model that works."""
+        last_error: ModelUnavailableError | None = None
+        for index in range(self._active, len(self._candidates)):
+            model = self._candidates[index]
+            try:
+                body = self._request(model, payload)
+            except ModelUnavailableError as exc:
+                last_error = exc
+                continue
+            self._active = index  # pin the working model for later turns
+            return body
+        raise LLMError(
+            "No configured Gemini model is available "
+            f"({', '.join(self._candidates)}). Last error: {last_error}"
+        )
 
     @staticmethod
     def _first_text(body: dict[str, Any]) -> str:

@@ -69,11 +69,16 @@ def main() -> int:
 
     print("\nSending a one-word test prompt...")
     try:
+        fallbacks = tuple(
+            m.strip() for m in settings.llm_fallback_models.split(",") if m.strip()
+        )
         provider = GeminiProvider(
             api_key=settings.llm_api_key,
             model=settings.llm_model,
+            fallback_models=fallbacks,
             timeout_seconds=settings.llm_timeout_seconds,
         )
+        print(f"Model chain: {' -> '.join(provider.models)}")
         result = provider.generate_text(
             system="Reply with exactly one word.",
             user="Say OK.",
