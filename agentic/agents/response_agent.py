@@ -38,6 +38,11 @@ COMPARE_REPLY = (
     "I can compare products once we have some on screen. Search for what you need first, "
     "then tell me which ones to compare."
 )
+RECOMMEND_EMPTY_REPLY = (
+    "I could not rank anything for that. Nothing in the catalog satisfied every "
+    "requirement, so there is no shortlist to justify. Relaxing the budget or the "
+    "rating filter would widen it."
+)
 CART_REPLY = (
     "Cart changes are not enabled yet. When they are, I will always show you exactly what "
     "will be added and wait for your confirmation before changing anything."
@@ -107,8 +112,23 @@ def _template_search_reply(state: ShoppingState) -> str:
     return f"{lead} {highlights}.{note}"
 
 
+def _recommendation_reply(state: ShoppingState) -> str:
+    """The Recommendation agent already wrote a grounded explanation; use it.
+
+    Re-narrating it here would mean a second model call over the same facts,
+    with a second chance to drift from them.
+    """
+    recommendations = state.get("recommendations", {}) or {}
+    explanation = str(recommendations.get("explanation") or "").strip()
+    if explanation:
+        return explanation
+    return RECOMMEND_EMPTY_REPLY
+
+
 def _deterministic_reply(state: ShoppingState) -> str:
     route = state.get("route", "clarify")
+    if route == "recommend":
+        return _recommendation_reply(state)
     if route == "search":
         return _template_search_reply(state)
     if route == "compare":
@@ -128,6 +148,17 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
 
     reply = _deterministic_reply(state)
     degraded: list[str] = []
+
+    if route == "recommend":
+        # Ownership: the Recommendation agent owns this narrative because it
+        # owns the score components behind it. Nothing further to generate.
+        return {
+            "reply": reply,
+            "trace": trace.finish(
+                message="passed through the grounded recommendation explanation"
+            ),
+            "degraded": [],
+        }
 
     # Only the search route benefits from generated prose; the other routes are
     # fixed, safe copy and must not drift between runs.

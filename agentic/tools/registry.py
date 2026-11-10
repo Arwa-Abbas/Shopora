@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from agentic.models.base import LLMProvider
 from agentic.tools.catalog_tools import search_catalog as _search_catalog
+from agentic.tools.names import TOOL_NAMES as _TOOL_NAMES
 from agentic.tools.review_tools import get_product_reviews as _get_product_reviews
 
 #: (query, constraints, limit) -> (candidates, total_matches)
@@ -89,9 +90,6 @@ def build_deps(
 
 
 #: Names an agent may reference in its prompt's ``allowed_tools``.
-TOOL_NAMES: tuple[str, ...] = (
-    "search_catalog",
-    "fetch_product",
-    "get_product_reviews",
-    "get_rating_summary",
-)
+#: Defined in `agentic.tools.names` so prompt validation can import it without
+#: pulling in SQLAlchemy; re-exported here for callers that already use it.
+TOOL_NAMES = _TOOL_NAMES

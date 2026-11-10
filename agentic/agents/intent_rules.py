@@ -34,6 +34,47 @@ _COMPARE_TERMS = (
     "which is better",
     "difference between",
 )
+#: The user wants us to *choose or rank* for them, not merely list matches.
+#: Deliberately multi-word: a bare "best" in "best rated shoes" is a rating
+#: filter on a search, not a request for a ranked recommendation.
+_RECOMMEND_TERMS = (
+    "recommend",
+    "recommendation",
+    "recommendations",
+    "suggest",
+    "suggestion",
+    "which should i",
+    "what should i",
+    "which one should",
+    "which do you",
+    "what do you suggest",
+    "help me choose",
+    "help me pick",
+    "best value",
+    "best option",
+    "best choice",
+    "best pick",
+    "top pick",
+    "top picks",
+    "value for money",
+    "worth it",
+    "which is best",
+    "whats best",
+    "what is best",
+    "what's best",
+    "should i buy",
+    "should i get",
+)
+
+#: "which <product> should i buy" puts words between the cue words, so the
+#: fixed phrases above cannot catch it. This does.
+_RECOMMEND_RE = re.compile(
+    r"\b(?:which|what)\b[^?.!]{0,60}?\bshould i\b"
+    r"|\bshould i\s+(?:buy|get|pick|choose)\b"
+    r"|\bwhich\b[^?.!]{0,60}?\b(?:is better value|is the best)\b",
+    re.IGNORECASE,
+)
+
 _SMALLTALK_TERMS = (
     "hello",
     "hi",
@@ -99,6 +140,8 @@ _NOISE_RE = re.compile(
     r"\b(?:find|show|search|look for|looking for|get|give|need|want|please|me|some|a|an|the|"
     r"any|good|best|nice|with|that|has|have|and|for|of|in|my|i|to|under|below|less|than|over|"
     r"above|more|at|least|between|up|no|budget|max|maximum|min|minimum|cheap|cheaper|within|"
+    r"recommend|recommends|recommendation|recommendations|suggest|suggests|suggestion|"
+    r"which|should|buy|pick|choose|worth|value|what|do|you|is|it|option|options|"
     r"reviews?|ratings?|stars?|rated|usd|pkr|rs)\b",
     re.IGNORECASE,
 )
@@ -115,6 +158,13 @@ class RuleDecision:
 
 def _contains(text: str, terms: tuple[str, ...]) -> bool:
     return any(term in text for term in terms)
+
+
+def wants_recommendation(message: str) -> bool:
+    """Does this message ask us to choose or rank, rather than just list?"""
+    text = (message or "").strip()
+    lowered = f" {text.lower()} "
+    return bool(_contains(lowered, _RECOMMEND_TERMS) or _RECOMMEND_RE.search(text))
 
 
 def extract_constraints(message: str) -> dict[str, Any]:
@@ -189,6 +239,34 @@ def classify(message: str) -> RuleDecision:
 
     constraints = extract_constraints(text)
     query = build_search_query(text)
+    asks_for_a_pick = wants_recommendation(text)
+    has_subject = _mentions_product(text) or bool(constraints)
+
+    # "which should I buy" needs the full budget/review/ranking pipeline; a
+    # bare "show me shoes" does not. Only route to recommend when there is also
+    # something concrete to rank, otherwise ask what they are shopping for.
+    if asks_for_a_pick and query and has_subject:
+        return RuleDecision(
+            route="recommend",
+            search_query=query,
+            constraints=constraints,
+            rationale="recommendation intent with product terms",
+        )
+
+    # Asked to choose, but nothing concrete to choose between: ask first rather
+    # than guessing a catalog query out of the phrasing.
+    if asks_for_a_pick and not has_subject:
+        return RuleDecision(
+            route="clarify",
+            constraints=constraints,
+            rationale="recommendation intent without a product to rank",
+        )
+
+    # A greeting only counts as smalltalk while it names nothing to shop for,
+    # so "hi, show me shoes" still searches. Checked before the generic
+    # two-word search fallback, which would otherwise swallow "hello there".
+    if _contains(lowered, _SMALLTALK_TERMS) and not has_subject:
+        return RuleDecision(route="smalltalk", rationale="greeting or capability question")
 
     # A budget or a product noun is enough signal to search on.
     if query and (_mentions_product(text) or constraints or len(query.split()) >= 2):
@@ -198,9 +276,6 @@ def classify(message: str) -> RuleDecision:
             constraints=constraints,
             rationale="product terms detected",
         )
-
-    if _contains(lowered, _SMALLTALK_TERMS):
-        return RuleDecision(route="smalltalk", rationale="greeting or capability question")
 
     return RuleDecision(
         route="clarify",
@@ -253,7 +328,7 @@ def classify_with_history(message: str, history: list[dict[str, Any]]) -> RuleDe
         if item.get("role") != "user":
             continue
         decision = classify(str(item.get("content", "")))
-        if decision.route == "search":
+        if decision.route in {"search", "recommend"}:
             previous = decision
             break
     if previous is None:
@@ -266,8 +341,11 @@ def classify_with_history(message: str, history: list[dict[str, Any]]) -> RuleDe
 
     constraints = dict(previous.constraints)
     constraints.update(current.constraints)
+    # A follow-up keeps its own intent: "which of those is best value" stays a
+    # recommendation even though the product terms come from the earlier turn.
+    keeps_pick_intent = current.route == "recommend" or wants_recommendation(message)
     return RuleDecision(
-        route="search",
+        route="recommend" if keeps_pick_intent else "search",
         search_query=query,
         constraints=constraints,
         rationale="elliptical follow-up resolved from conversation history",

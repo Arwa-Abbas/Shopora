@@ -15,7 +15,9 @@ import json
 from functools import cache
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from agentic.tools.names import TOOL_NAMES
 
 PROMPT_DIR = Path(__file__).resolve().parent
 
@@ -31,6 +33,22 @@ class PromptSpec(BaseModel):
     output_schema: str | None = None
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_output_tokens: int = Field(default=512, ge=1, le=8192)
+
+    @field_validator("allowed_tools")
+    @classmethod
+    def _tools_must_exist(cls, value: list[str]) -> list[str]:
+        """A prompt may only grant tools the registry actually implements.
+
+        Catching this at load time turns a silent capability typo into a
+        startup failure, which is what `load_all()` is called for.
+        """
+        unknown = sorted(set(value) - set(TOOL_NAMES))
+        if unknown:
+            raise ValueError(
+                f"unknown tool(s) {', '.join(unknown)}; "
+                f"allowed: {', '.join(TOOL_NAMES)}"
+            )
+        return value
 
     def system_text(self) -> str:
         """System prompt plus numbered instructions, as sent to the provider."""
