@@ -16,6 +16,8 @@ from typing import Any, Literal
 EventType = Literal[
     "run_started",
     "router_decision",
+    "budget_assessed",
+    "recommendation_ranked",
     "node_started",
     "node_completed",
     "tool_called",

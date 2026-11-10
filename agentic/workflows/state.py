@@ -56,6 +56,13 @@ class ShoppingState(TypedDict, total=False):
     # Review output: parent_asin -> ReviewAnalysis payload
     review_analyses: dict[str, Any]
 
+    # Recommendation output: RecommendationResult payload + ordered picks
+    recommendations: dict[str, Any]
+    ranked_candidates: list[dict[str, Any]]
+
+    # Explicit user preferences (populated by the Phase 8 memory layer)
+    preferences: dict[str, Any]
+
     # Response output
     reply: str
 

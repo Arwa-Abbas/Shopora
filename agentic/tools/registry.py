@@ -46,6 +46,8 @@ class AgentDeps:
     #: many reviews are sampled per product. Both bound the work per turn.
     max_review_products: int = 5
     review_sample_size: int = 15
+    #: How many picks the Recommendation agent returns.
+    top_k: int = 5
 
     @property
     def llm_enabled(self) -> bool:
@@ -63,6 +65,7 @@ def build_deps(
     max_results: int = 8,
     max_review_products: int = 5,
     review_sample_size: int = 15,
+    top_k: int = 5,
 ) -> AgentDeps:
     """Bind the real catalog and review tools to a request-scoped session."""
 
@@ -81,6 +84,7 @@ def build_deps(
         get_reviews=_reviews,
         max_review_products=max_review_products,
         review_sample_size=review_sample_size,
+        top_k=top_k,
     )
 
 
