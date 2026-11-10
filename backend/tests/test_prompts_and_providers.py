@@ -175,3 +175,102 @@ def test_gemini_does_not_burn_fallback_on_a_non_model_error(monkeypatch) -> None
     with pytest.raises(LLMError):
         provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
     assert len(calls) == 1  # a 500 is not a model problem; keep the fallback for real ones
+
+
+def test_gemini_falls_back_when_the_primary_model_is_overloaded(monkeypatch) -> None:
+    """A 503 'high demand' must move to another model, not give up on the LLM."""
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    calls: list[str] = []
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        calls.append(url)
+        if "busy-model" in url:
+            return _FakeResponse(
+                503,
+                text='{"error":{"code":503,"message":"This model is currently '
+                'experiencing high demand.","status":"UNAVAILABLE"}}',
+            )
+        return _FakeResponse(200, payload=_ok_body("fell back"))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(
+        api_key="k", model="busy-model", fallback_models=("spare-model",)
+    )
+
+    result = provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert result.text == "fell back"
+    assert len(calls) == 2
+
+
+def test_an_overloaded_model_is_retried_on_the_next_turn(monkeypatch) -> None:
+    """Overload is transient, so the preferred model must not be abandoned."""
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    state = {"busy": True}
+    calls: list[str] = []
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        calls.append(url)
+        if "primary" in url and state["busy"]:
+            return _FakeResponse(503, text="high demand")
+        return _FakeResponse(200, payload=_ok_body("ok"))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(api_key="k", model="primary", fallback_models=("spare",))
+
+    provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert provider.model == "primary"  # not pinned away from the preferred model
+
+    # The spike passes; the next turn goes back to the primary.
+    state["busy"] = False
+    calls.clear()
+    provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert len(calls) == 1
+    assert "primary" in calls[0]
+
+
+def test_a_rate_limited_model_also_falls_back(monkeypatch) -> None:
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        if "limited" in url:
+            return _FakeResponse(429, text="RESOURCE_EXHAUSTED")
+        return _FakeResponse(200, payload=_ok_body("spare answered"))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(api_key="k", model="limited", fallback_models=("spare",))
+    result = provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert result.text == "spare answered"
+
+
+def test_a_permanently_wrong_model_is_skipped_on_later_turns(monkeypatch) -> None:
+    """A 404 is permanent, so it should be tried once and then skipped."""
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    calls: list[str] = []
+
+    def fake_post(url, headers, json, timeout):  # noqa: A002 - mirrors httpx.post
+        calls.append(url)
+        if "missing" in url:
+            return _FakeResponse(404, text="is not found for API version v1beta")
+        return _FakeResponse(200, payload=_ok_body("ok"))
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    provider = gem.GeminiProvider(api_key="k", model="missing", fallback_models=("spare",))
+
+    provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert len(calls) == 2
+    assert provider.model == "spare"
+
+    calls.clear()
+    provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
+    assert len(calls) == 1  # the dead model is not asked again

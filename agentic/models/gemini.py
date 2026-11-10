@@ -36,10 +36,21 @@ DEFAULT_FALLBACK_MODELS: tuple[str, ...] = (
 
 
 class ModelUnavailableError(LLMError):
-    """The requested model id is not available for this key/endpoint.
+    """The requested model id is *permanently* unusable for this key/endpoint.
 
-    Distinct from a generic :class:`LLMError` so the provider knows a *different
-    model* might succeed, whereas a network failure or a bad request would not.
+    A wrong or retired model id. Distinct from a generic :class:`LLMError` so
+    the provider knows a different model might succeed, whereas a network
+    failure or a malformed request would not. Once seen, this model is skipped
+    for the rest of the process.
+    """
+
+
+class ModelBusyError(LLMError):
+    """The model exists but is temporarily refusing work (overloaded, rate limited).
+
+    Also a reason to try a different model, but a *transient* one: the
+    preferred model is retried on the next turn rather than abandoned, because
+    a spike in demand on one model says nothing about the next request.
     """
 
 
@@ -83,8 +94,19 @@ class GeminiProvider(LLMProvider):
     # -- internals -----------------------------------------------------------
 
     @staticmethod
+    def _is_model_busy(status_code: int) -> bool:
+        """Is the model temporarily refusing work rather than missing?
+
+        503 UNAVAILABLE is Gemini's "experiencing high demand"; 429 is quota or
+        rate limiting. Another model often has headroom when one does not, so
+        both are worth falling back on instead of dropping the whole turn onto
+        the deterministic path.
+        """
+        return status_code in (429, 503)
+
+    @staticmethod
     def _is_model_unavailable(status_code: int, detail: str) -> bool:
-        """Does this HTTP error mean *this model id* is the problem?"""
+        """Does this HTTP error mean *this model id* is permanently wrong?"""
         if status_code == 404:
             return True
         if status_code in (400, 403):
@@ -125,6 +147,10 @@ class GeminiProvider(LLMProvider):
                 raise ModelUnavailableError(
                     f"model {model!r} unavailable (HTTP {response.status_code}): {detail}"
                 )
+            if self._is_model_busy(response.status_code):
+                raise ModelBusyError(
+                    f"model {model!r} is busy (HTTP {response.status_code}): {detail}"
+                )
             # Surface the API's own message for any other failure.
             raise LLMError(f"Gemini returned HTTP {response.status_code}: {detail}")
         try:
@@ -133,20 +159,31 @@ class GeminiProvider(LLMProvider):
             raise LLMError("Gemini returned a non-JSON body") from exc
 
     def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Call the active model, falling back through the chain on an
-        unavailable-model error. Remembers the first model that works."""
-        last_error: ModelUnavailableError | None = None
+        """Call the active model, falling back through the chain when a model
+        cannot serve this request.
+
+        ``_active`` tracks the first model not known to be *permanently* dead.
+        A permanent failure advances it, so a wrong model id is tried once per
+        process and then skipped. A transient failure (overloaded, rate limited)
+        does not advance it, so the preferred model is retried next turn instead
+        of being abandoned after one spike in demand.
+        """
+        last_error: LLMError | None = None
         for index in range(self._active, len(self._candidates)):
             model = self._candidates[index]
             try:
                 body = self._request(model, payload)
             except ModelUnavailableError as exc:
                 last_error = exc
+                # Never ask this model again in this process.
+                self._active = min(index + 1, len(self._candidates) - 1)
                 continue
-            self._active = index  # pin the working model for later turns
+            except ModelBusyError as exc:
+                last_error = exc
+                continue
             return body
         raise LLMError(
-            "No configured Gemini model is available "
+            "No configured Gemini model could serve this request "
             f"({', '.join(self._candidates)}). Last error: {last_error}"
         )
 
