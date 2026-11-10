@@ -39,6 +39,8 @@ export type ChatMessage = {
   route?: string;
   runId?: string;
   candidates?: ChatCandidate[];
+  trace?: TraceEvent[];
+  degraded?: string[];
   failed?: boolean;
 };
 
@@ -62,11 +64,23 @@ type ChatResponse = {
   degraded: string[];
 };
 
+type ChatHistoryResponse = {
+  messages: Array<{
+    role: "user" | "assistant";
+    content: string;
+    run_id: string | null;
+    route: string | null;
+    candidates: ChatCandidate[];
+    trace: TraceEvent[];
+  }>;
+};
+
 type ChatStore = {
   conversations: Conversation[];
   activeId: string | null;
   messages: ChatMessage[];
   sending: boolean;
+  pendingId: string | null;
   error: string | null;
   trace: TraceEvent[];
   degraded: string[];
@@ -82,15 +96,18 @@ function titleFor(text: string) {
   return text.length > 36 ? `${text.slice(0, 36)}…` : text;
 }
 
-/** Trace events are only meaningful for the run in flight, so they are not persisted. */
 function persistable(conversations: Conversation[]) {
   return conversations.map((item) => ({
     ...item,
-    messages: item.messages.map(({ role, text, route, candidates }) => ({
+    messages: item.messages.map(({ role, text, route, runId, candidates, trace, degraded, failed }) => ({
       role,
       text,
       route,
+      runId,
       candidates,
+      trace,
+      degraded,
+      failed,
     })),
   }));
 }
@@ -100,9 +117,8 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [sending, setSending] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [trace, setTrace] = useState<TraceEvent[]>([]);
-  const [degraded, setDegraded] = useState<string[]>([]);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -131,17 +147,29 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
 
   const newChat = useCallback(() => {
     setActiveId(null);
-    setTrace([]);
-    setDegraded([]);
     setError(null);
   }, []);
 
   const selectChat = useCallback((id: string) => {
     setActiveId(id);
-    setTrace([]);
-    setDegraded([]);
     setError(null);
-  }, []);
+    const conversation = conversations.find((item) => item.id === id);
+    if (!conversation?.sessionId || !conversation.messages.some((item) => item.role === "assistant" && !item.trace?.length)) return;
+    void fetch(`${apiBase}/api/chat/${conversation.sessionId}`).then(async (response) => {
+      if (!response.ok) return;
+      const history = (await response.json()) as ChatHistoryResponse;
+      const stored = history.messages.map((item) => ({
+        role: item.role,
+        text: item.content,
+        runId: item.run_id ?? undefined,
+        route: item.route ?? undefined,
+        candidates: item.candidates ?? [],
+        trace: item.trace ?? [],
+      }));
+      if (!mounted.current) return;
+      setConversations((current) => current.map((item) => item.id === id ? { ...item, messages: stored } : item));
+    }).catch(() => { /* Keep the browser copy if the API is offline. */ });
+  }, [conversations]);
 
   /** Append messages to a conversation, creating it when needed. */
   const appendTo = useCallback(
@@ -171,9 +199,8 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
 
       setActiveId(id);
       setError(null);
-      setDegraded([]);
-      setTrace([]);
       setSending(true);
+      setPendingId(id);
       appendTo(id, [{ role: "user", text: value }]);
 
       void (async () => {
@@ -198,8 +225,6 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
           const data = (await response.json()) as ChatResponse;
           if (!mounted.current) return;
 
-          setTrace(data.trace ?? []);
-          setDegraded(data.degraded ?? []);
           appendTo(
             id,
             [
@@ -209,6 +234,8 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
                 route: data.route,
                 runId: data.run_id,
                 candidates: data.candidates ?? [],
+                trace: data.trace ?? [],
+                degraded: data.degraded ?? [],
               },
             ],
             { sessionId: data.session_id },
@@ -228,7 +255,10 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
             },
           ]);
         } finally {
-          if (mounted.current) setSending(false);
+          if (mounted.current) {
+            setSending(false);
+            setPendingId(null);
+          }
         }
       })();
     },
@@ -236,6 +266,8 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
   );
 
   const messages = conversations.find((item) => item.id === activeId)?.messages ?? [];
+  const trace = messages.flatMap((message) => message.trace ?? []);
+  const degraded = messages.flatMap((message) => message.degraded ?? []);
 
   return (
     <Context.Provider
@@ -244,6 +276,7 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
         activeId,
         messages,
         sending,
+        pendingId,
         error,
         trace,
         degraded,

@@ -3,22 +3,22 @@
 import { useChatStore, type TraceEvent } from "@/components/chat-store";
 
 /** Human-readable label for one trace event, built only from what the backend sent. */
-function describe(event: TraceEvent): string {
+export function describeTraceEvent(event: TraceEvent): string {
   const data = event.data ?? {};
   const text = (key: string) => (typeof data[key] === "string" ? (data[key] as string) : null);
   const count = (key: string) => (typeof data[key] === "number" ? (data[key] as number) : null);
 
   switch (event.event_type) {
     case "run_started":
-      return "Run started";
+      return "Shopora started thinking";
     case "router_decision":
       return `Routed to ${text("route") ?? "a handler"}`;
     case "node_started":
-      return `${event.node} started`;
+      return `${event.agent} started`;
     case "node_completed":
-      return event.message ?? `${event.node} finished`;
+      return `${event.agent} finished`;
     case "tool_called":
-      return `Called ${text("tool") ?? "a tool"}`;
+      return `Calling ${text("tool") ?? "a tool"}`;
     case "tool_succeeded": {
       const returned = count("returned");
       const total = count("total_matches");
@@ -34,30 +34,34 @@ function describe(event: TraceEvent): string {
     case "llm_failed":
       return "Model unavailable, used fallback";
     case "run_completed":
-      return "Run complete";
+      return "Answer ready";
     default:
       return event.event_type.replace(/_/g, " ");
   }
 }
 
 export function AgentTrace() {
-  const { trace, sending, degraded } = useChatStore();
+  const { messages, sending, pendingId, activeId } = useChatStore();
+  const runs = messages.flatMap((message, index) => message.role === "assistant" && message.trace?.length
+    ? [{ message, prompt: [...messages.slice(0, index)].reverse().find((entry) => entry.role === "user")?.text ?? "Shopping request" }]
+    : []);
+  const isPendingHere = sending && pendingId === activeId;
 
-  if (sending && trace.length === 0) {
+  if (runs.length === 0 && isPendingHere) {
     return (
       <div className="trace-stream" aria-live="polite">
         <article className="trace-event pending">
           <span className="trace-dot" />
           <div>
-            <strong>Working…</strong>
-            <span className="trace-meta">Routing your request</span>
+            <strong>Shopora is thinking…</strong>
+            <span className="trace-meta">Waiting for the agent workflow</span>
           </div>
         </article>
       </div>
     );
   }
 
-  if (trace.length === 0) {
+  if (runs.length === 0) {
     return (
       <div className="trace-empty">
         <div className="trace-empty-symbol">
@@ -67,31 +71,21 @@ export function AgentTrace() {
           </svg>
         </div>
         <h3>Ready when you are</h3>
-        <p>Research steps, tool calls, and routing decisions will appear here as Shopora works.</p>
+        <p>Each prompt’s agent and tool trace will stay with this conversation.</p>
       </div>
     );
   }
 
   return (
     <div className="trace-stream" aria-live="polite">
-      {degraded.length > 0 && (
-        <p className="trace-degraded">
-          Ran in degraded mode: {degraded.join(", ").replace(/_/g, " ")}
-        </p>
-      )}
-      {trace.map((event, index) => (
-        <article className={`trace-event ${event.status}`} key={`${event.timestamp}-${index}`}>
-          <span className="trace-dot" />
-          <div>
-            <strong>{describe(event)}</strong>
-            <span className="trace-meta">
-              {event.agent}
-              {event.duration_ms != null && ` · ${Math.round(event.duration_ms)} ms`}
-            </span>
-            {event.status !== "ok" && event.message && <p>{event.message}</p>}
-          </div>
-        </article>
-      ))}
+      {runs.map(({ message, prompt }, runIndex) => <section className="trace-run" key={message.runId ?? runIndex}>
+        <div className="trace-run-heading"><span>TURN {runIndex + 1}</span><strong title={prompt}>{prompt}</strong><small>{message.route ?? "assistant"}</small></div>
+        {message.degraded && message.degraded.length > 0 && <p className="trace-degraded">Fallback: {message.degraded.join(", ").replace(/_/g, " ")}</p>}
+        {message.trace?.map((event, index) => <article className={`trace-event ${event.status}`} key={`${event.timestamp}-${index}`}>
+          <span className="trace-dot" /><div><strong>{describeTraceEvent(event)}</strong><span className="trace-meta">{event.agent}{event.duration_ms != null && ` · ${Math.round(event.duration_ms)} ms`}</span>{event.status !== "ok" && event.message && <p>{event.message}</p>}</div>
+        </article>)}
+      </section>)}
+      {isPendingHere && <article className="trace-event pending"><span className="trace-dot" /><div><strong>Shopora is thinking…</strong><span className="trace-meta">This turn’s trace will appear when the run completes.</span></div></article>}
     </div>
   );
 }

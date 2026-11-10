@@ -62,6 +62,7 @@ class ChatMessageResponse(BaseModel):
     run_id: str | None
     route: str | None
     candidates: list
+    trace: list[TraceEventResponse] = Field(default_factory=list)
     created_at: datetime
 
 

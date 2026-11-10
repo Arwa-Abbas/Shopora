@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { useChatStore, type ChatCandidate, type ChatMessage } from "@/components/chat-store";
+import { describeTraceEvent } from "@/components/agent-trace";
 
 const prompts = [
   { eyebrow: "STYLE", title: "Build an outfit", detail: "Find pieces for an occasion or an everyday look", prompt: "Show me comfortable everyday sneakers" },
@@ -81,6 +82,10 @@ function Message({ message }: { message: ChatMessage }) {
           )}
         </strong>
         <p>{message.text}</p>
+        {!isUser && message.trace && message.trace.length > 0 && <details className="chat-trace-details">
+          <summary>View agent steps <span>{message.trace.length} events</span></summary>
+          <ol>{message.trace.map((event, index) => <li key={`${event.timestamp}-${index}`}><strong>{describeTraceEvent(event)}</strong><small>{event.agent}{event.duration_ms != null ? ` · ${Math.round(event.duration_ms)} ms` : ""}</small></li>)}</ol>
+        </details>}
         {!isUser && message.candidates && <ProductResults candidates={message.candidates} />}
       </div>
     </article>
@@ -89,7 +94,8 @@ function Message({ message }: { message: ChatMessage }) {
 
 export function ChatWorkspace() {
   const [draft, setDraft] = useState("");
-  const { messages, sendMessage, sending, error } = useChatStore();
+  const { messages, sendMessage, sending, pendingId, activeId, error } = useChatStore();
+  const sendingHere = sending && pendingId === activeId;
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Keep the newest turn in view as the conversation grows.
@@ -128,9 +134,6 @@ export function ChatWorkspace() {
             and priorities.
           </p>
         </div>
-        <span className="preview-badge">
-          <span className="status-pulse" /> Live agents
-        </span>
       </div>
 
       <div className="conversation-scroll" aria-live="polite" ref={scrollRef}>
@@ -155,7 +158,7 @@ export function ChatWorkspace() {
             {messages.map((message, index) => (
               <Message message={message} key={`${message.runId ?? "m"}-${index}`} />
             ))}
-            {sending && (
+            {sendingHere && (
               <article className="message assistant">
                 <div className="message-avatar">S</div>
                 <div>
@@ -164,7 +167,7 @@ export function ChatWorkspace() {
                     <span className="chat-dot" />
                     <span className="chat-dot" />
                     <span className="chat-dot" />
-                    <span className="chat-thinking-text">Searching the catalog…</span>
+                    <span className="chat-thinking-text">Shopora is thinking… The agent workflow is running.</span>
                   </p>
                 </div>
               </article>

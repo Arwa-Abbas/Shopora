@@ -123,6 +123,34 @@ def test_session_id_is_reused_for_a_follow_up(client) -> None:
     assert second["candidates"][0]["parent_asin"] == "B01"
 
 
+def test_history_returns_the_saved_trace(client, monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    reply = client.post("/api/chat", json={"message": "running shoes"}).json()
+    monkeypatch.setattr(
+        chat_service, "get_session", lambda _db, _id: SimpleNamespace(id=reply["session_id"])
+    )
+    monkeypatch.setattr(
+        chat_service,
+        "list_messages",
+        lambda _db, _id: [
+            SimpleNamespace(
+                id="message-1",
+                role="assistant",
+                content=reply["reply"],
+                run_id=reply["run_id"],
+                route=reply["route"],
+                candidates=reply["candidates"],
+                trace=reply["trace"],
+                created_at=datetime.now(UTC),
+            )
+        ],
+    )
+
+    history = client.get(f"/api/chat/{reply['session_id']}").json()
+    assert history["messages"][0]["trace"] == reply["trace"]
+
+
 @pytest.mark.parametrize("payload", [{"message": ""}, {"message": "   "}, {}])
 def test_blank_messages_are_rejected(client, payload) -> None:
     assert client.post("/api/chat", json=payload).status_code == 422
