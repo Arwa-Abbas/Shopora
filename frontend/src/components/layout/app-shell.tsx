@@ -51,19 +51,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [traceOpen, setTraceOpen] = useState(true);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [themeReady, setThemeReady] = useState(false);
   const [profileEmail, setProfileEmail] = useState("Local preview");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("shopora-theme");
     const frame = window.requestAnimationFrame(() => {
       if (saved === "dark" || saved === "light") setTheme(saved);
+      setThemeReady(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
   useEffect(() => {
+    if (!themeReady) return;
     document.documentElement.dataset.theme = theme;
     window.localStorage.setItem("shopora-theme", theme);
-  }, [theme]);
+  }, [theme, themeReady]);
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       try {
