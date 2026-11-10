@@ -14,7 +14,6 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from agentic.agents import catalog_agent, response_agent, router_agent
@@ -60,18 +59,23 @@ def run_turn(
     user_id: str | None = None,
     run_id: str | None = None,
     checkpointer: Any | None = None,
+    history: list[dict[str, Any]] | None = None,
 ) -> ShoppingState:
     """Execute one conversational turn and return the final state.
 
-    `session_id` is the checkpoint thread key, so a checkpointer (in-process
-    `MemorySaver` today, PostgreSQL in Phase 8) keeps turns of one conversation
-    together.
+    Persisted conversation context is supplied through ``history``. An optional
+    checkpointer can still be injected by callers that need graph snapshots;
+    the API does not rely on process-local memory for conversational continuity.
     """
     identifier = run_id or str(uuid.uuid4())
-    graph = build_shopping_graph(deps, checkpointer=checkpointer or MemorySaver())
+    graph = build_shopping_graph(deps, checkpointer=checkpointer)
 
     state = initial_state(
-        run_id=identifier, session_id=session_id, message=message, user_id=user_id
+        run_id=identifier,
+        session_id=session_id,
+        message=message,
+        user_id=user_id,
+        history=history,
     )
     state["trace"] = [
         make_event(

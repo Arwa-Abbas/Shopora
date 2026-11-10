@@ -38,6 +38,7 @@ class ShoppingState(TypedDict, total=False):
 
     # Input
     message: str
+    history: list[dict[str, Any]]
 
     # Router output
     route: Route
@@ -58,7 +59,12 @@ class ShoppingState(TypedDict, total=False):
 
 
 def initial_state(
-    *, run_id: str, session_id: str, message: str, user_id: str | None = None
+    *,
+    run_id: str,
+    session_id: str,
+    message: str,
+    user_id: str | None = None,
+    history: list[dict[str, Any]] | None = None,
 ) -> ShoppingState:
     """Build the starting state for one conversational turn."""
     return ShoppingState(
@@ -66,6 +72,7 @@ def initial_state(
         session_id=session_id,
         user_id=user_id,
         message=message,
+        history=list(history or []),
         trace=[],
         degraded=[],
     )

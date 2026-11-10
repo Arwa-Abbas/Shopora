@@ -17,6 +17,7 @@ from backend.app.db.models import ChatMessage, ChatSession
 
 #: Trim to keep one turn's stored trace bounded.
 MAX_STORED_TRACE_EVENTS = 100
+MAX_CONTEXT_MESSAGES = 12
 TITLE_LENGTH = 80
 
 
@@ -82,6 +83,24 @@ def list_messages(db: Session, session_id: str) -> list[ChatMessage]:
             .order_by(ChatMessage.created_at, ChatMessage.id)
         ).all()
     )
+
+
+def conversation_context(
+    db: Session, session_id: str, *, limit: int = MAX_CONTEXT_MESSAGES
+) -> list[dict[str, Any]]:
+    """Return a bounded, oldest-first context window for the next agent turn."""
+    recent = list(
+        db.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session_id)
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(limit)
+        ).all()
+    )
+    return [
+        {"role": message.role, "content": message.content, "route": message.route}
+        for message in reversed(recent)
+    ]
 
 
 def load_session_with_messages(db: Session, session_id: str) -> ChatSession | None:

@@ -47,7 +47,10 @@ Exit proof: migration `20261109_0003` has no model drift; tests pass; the live A
 - [ ] Activate pgvector in the active PostgreSQL 17 database and apply the vector migration.
 - [ ] Index a representative catalog slice and record lexical/vector/hybrid evaluation results.
 
-The local Windows pgvector build and installation succeeded. PostgreSQL cannot load `vector.dll` because Windows Application Control blocks it; an authorized system administrator must resolve that policy decision before the database extension can be enabled. Until then the retrieval code, migration `0004`, and the evaluation command are complete but inactive, and `/api/catalog/retrieve` serves `lexical` mode only. See `docs/review-findings.md` for the full status.
+The local Windows pgvector 0.8.7 installation is present in PostgreSQL 17. The remaining
+activation is intentionally superuser-only: `postgres` must create the extension once, after
+which migration `0004`, representative indexing, and evaluation can run. Until then the
+retrieval endpoint serves lexical mode only. See `docs/review-findings.md` for the full status.
 
 ## Phase 5 - baseline agent workflow (implemented)
 
@@ -63,12 +66,13 @@ The local Windows pgvector build and installation succeeded. PostgreSQL cannot l
 - [x] Real trace events (`run_started` to `run_completed`) with per-node durations, secret
       redaction, and a single `run_id` per turn.
 - [x] `POST /api/chat` and `GET /api/chat/{session_id}`, with sessions/messages persisted by
-      migration `20261109_0005` and an in-process checkpointer keyed by session.
-- [ ] Wire the dashboard chat page to `/api/chat` and render the trace panel from real events.
+      migration `20261109_0005`; a bounded persisted context window resolves multi-turn follow-ups.
+- [x] Wire the dashboard chat page to `/api/chat` and render the trace panel from real events.
 
-Exit proof: 51 tests pass and ruff is clean. The graph routes `search` (catalog call),
+Exit proof: 59 tests pass and ruff is clean. The graph routes `search` (catalog call),
 `cart` and `clarify` (no catalog call) distinctly, emits a complete trace for each, and
-degrades to deterministic behaviour when the provider fails.
+degrades to deterministic behaviour when the provider fails. Persisted history resolves an
+elliptical follow-up such as `cheaper ones` without mixing trace events between turns.
 
 The agent roles, shared state, routing, data contracts, and prompt/skill wiring are specified in `docs/agents.md`; the per-capability contracts live in `agentic/skills/`.
 

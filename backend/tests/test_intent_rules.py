@@ -6,7 +6,12 @@ reproducible and can be measured in the evaluation phase.
 
 import pytest
 
-from agentic.agents.intent_rules import build_search_query, classify, extract_constraints
+from agentic.agents.intent_rules import (
+    build_search_query,
+    classify,
+    classify_with_history,
+    extract_constraints,
+)
 
 
 @pytest.mark.parametrize(
@@ -63,4 +68,17 @@ def test_search_decision_carries_query_and_constraints() -> None:
     decision = classify("running shoes under 60")
     assert decision.route == "search"
     assert "shoes" in decision.search_query
+    assert decision.constraints["max_price"] == 60.0
+
+
+def test_elliptical_follow_up_reuses_previous_search() -> None:
+    history = [
+        {"role": "user", "content": "running shoes under 60"},
+        {"role": "assistant", "content": "Here are five options.", "route": "search"},
+    ]
+
+    decision = classify_with_history("show me cheaper ones", history)
+
+    assert decision.route == "search"
+    assert decision.search_query == "running shoes"
     assert decision.constraints["max_price"] == 60.0

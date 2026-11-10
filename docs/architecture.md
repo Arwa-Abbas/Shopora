@@ -114,11 +114,10 @@ stored `model_version` guards against mixing vectors from different models. Retr
 is measured offline with Precision@K / Recall@K against labelled judgments
 (`backend/pipelines/indexing/evaluate_retrieval.py`).
 
-> **pgvector note (environment blocker):** the v0.8.7 extension builds and installs on the
-> target Windows machine, but Windows Application Control currently blocks PostgreSQL from
-> loading `vector.dll`. Until an administrator clears that policy, the vector migration cannot
-> be applied and vector/hybrid retrieval returns 503. Lexical search is unaffected. This is an
-> environment/policy issue, not a code defect.
+> **pgvector activation:** v0.8.7 is installed for PostgreSQL 17 on the target Windows machine.
+> Creating an extension is deliberately restricted to a database superuser, so `postgres` must
+> run `CREATE EXTENSION IF NOT EXISTS vector` once before the application role applies migration
+> `0004`. Vector/hybrid retrieval returns 503 until then; lexical search is unaffected.
 
 ## Agentic core (Phase 5, implemented)
 
@@ -155,8 +154,9 @@ START -> router -> (conditional) -> catalog -> response -> END
 - **Tracing** (`agentic/observability/trace.py`): every node opens a span and emits
   `node_started` / tool / LLM / `node_completed` events under one `run_id`, with durations and
   secret redaction.
-- **Checkpointing**: compiled with an in-process `MemorySaver` keyed by `session_id`. A
-  PostgreSQL checkpointer and interrupt/resume approval arrive in Phase 8.
+- **Conversation continuity**: the API loads a bounded context window from persisted chat
+  messages for each turn. This survives API restarts and keeps per-run trace state isolated.
+  A PostgreSQL graph checkpointer and interrupt/resume approval arrive in Phase 8.
 
 Dependencies are injected as an `AgentDeps` bundle rather than imported, so the graph performs no
 I/O of its own: production binds a request-scoped database session, and tests inject fakes.

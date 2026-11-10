@@ -290,14 +290,21 @@ Open an interactive session with
 ## Optional: vector retrieval
 
 Semantic and hybrid retrieval need the **pgvector** extension in the same PostgreSQL server.
-It is deferred by design: everything else works without it, and the retrieval endpoint
-returns `503` until it is enabled.
+Everything else works without it, and the retrieval endpoint returns `503` until it is enabled.
+On the verified Windows setup, pgvector 0.8.7 is installed in PostgreSQL 17; only the one-time
+superuser activation remains.
 
 **1. Enable the extension (superuser, once).** Connect as `postgres` to the `shopora`
 database and run:
 
 ```sql
-CREATE EXTENSION vector;
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+For the local Windows setup, the equivalent password-prompting command is:
+
+```powershell
+& 'C:\Program Files\PostgreSQL\17\bin\psql.exe' -h localhost -p 5433 -U postgres -d shopora -c 'CREATE EXTENSION IF NOT EXISTS vector;'
 ```
 
 If pgvector is not yet installed in the server, install it first:
@@ -371,7 +378,7 @@ tracked separately because they run on each developer's local machine.
 - [x] **Phase 2 — catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
 - [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
 - [~] **Phase 4 — retrieval:** embeddings, pgvector, hybrid search, evaluation — code complete; pgvector activation deferred.
-- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted chat sessions, wired dashboard.
+- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
 - [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
 - [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
 - [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.

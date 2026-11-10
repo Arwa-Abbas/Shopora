@@ -9,11 +9,12 @@ turn. The Router selects one minimal route; it never activates every agent.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from agentic.agents.intent_rules import RuleDecision, classify
+from agentic.agents.intent_rules import RuleDecision, classify_with_history
 from agentic.models.base import LLMError
 from agentic.observability.trace import NodeTrace
 from agentic.prompts.loader import load_prompt
@@ -111,9 +112,10 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     """Router node: message -> route + constraints."""
     run_id = state.get("run_id", "")
     message = state.get("message", "")
+    history = state.get("history", []) or []
     trace = NodeTrace(run_id=run_id, node=NODE, agent=AGENT)
 
-    rule_decision = classify(message)
+    rule_decision = classify_with_history(message, history)
     decision = _from_rules(rule_decision)
     degraded: list[str] = []
     source = "rules"
@@ -124,7 +126,10 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         try:
             payload = deps.provider.generate_json(
                 system=spec.system_text(),
-                user=message,
+                user=json.dumps(
+                    {"conversation": history[-12:], "current_message": message},
+                    ensure_ascii=False,
+                ),
                 schema=ROUTER_SCHEMA,
                 temperature=spec.temperature,
                 max_output_tokens=spec.max_output_tokens,

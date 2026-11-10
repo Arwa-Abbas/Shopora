@@ -39,10 +39,17 @@ def post_chat(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     session = chat_service.ensure_session(db, payload.session_id, first_message=message)
+    history = chat_service.conversation_context(db, session.id)
     chat_service.add_message(db, session_id=session.id, role="user", content=message)
 
     deps = build_deps(db, provider=provider, max_results=settings.agent_max_results)
-    state = run_turn(deps, message=message, session_id=session.id, user_id=session.user_id)
+    state = run_turn(
+        deps,
+        message=message,
+        session_id=session.id,
+        user_id=session.user_id,
+        history=history,
+    )
 
     reply = state.get("reply", "")
     candidates = state.get("candidates", []) or []

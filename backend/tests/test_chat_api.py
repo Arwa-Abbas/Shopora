@@ -60,6 +60,15 @@ def client(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(chat_service, "ensure_session", fake_ensure_session)
     monkeypatch.setattr(chat_service, "add_message", fake_add_message)
+    monkeypatch.setattr(
+        chat_service,
+        "conversation_context",
+        lambda _db, session_id: [
+            {"role": entry["role"], "content": entry["content"], "route": entry.get("route")}
+            for entry in stored
+            if entry["session_id"] == session_id
+        ][-12:],
+    )
     monkeypatch.setattr(chat_api, "build_deps", fake_build_deps)
     # No provider configured: the deterministic path runs, so no network is touched.
     monkeypatch.setattr(chat_api, "get_provider", lambda: None)
@@ -110,6 +119,8 @@ def test_session_id_is_reused_for_a_follow_up(client) -> None:
     ).json()
     assert second["session_id"] == first["session_id"]
     assert second["run_id"] != first["run_id"]
+    assert second["route"] == "search"
+    assert second["candidates"][0]["parent_asin"] == "B01"
 
 
 @pytest.mark.parametrize("payload", [{"message": ""}, {"message": "   "}, {}])

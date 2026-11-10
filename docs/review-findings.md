@@ -7,25 +7,22 @@ below are the gaps worth addressing, ordered by priority.
 
 ## Blockers / must-track
 
-1. **pgvector not loadable (environment, not code).** The v0.8.7 extension builds and installs
-   on the target Windows host, but Windows Application Control blocks PostgreSQL from loading
-   `vector.dll`. Until an administrator clears the policy, migration `0004` cannot apply and
-   `/api/catalog/retrieve` returns 503 for `vector`/`hybrid`. Phase 4's two open items (activate
-   pgvector, record evaluation results) are gated on this. Lexical search is unaffected.
+1. **pgvector awaits one-time superuser activation (environment, not code).** The v0.8.7 files
+   are installed for PostgreSQL 17. The application role correctly cannot create extensions;
+   `postgres` must run `CREATE EXTENSION IF NOT EXISTS vector` once. Migration `0004`, indexing,
+   and retrieval evaluation follow that activation. Lexical search is unaffected.
 
 ## Correctness / robustness
 
-2. **`alembic check` will report pending operations while 0004 is unapplied.** Because pgvector
-   is blocked, the live DB sits at revision `0003`, so an `alembic check` sees `product_embeddings`
+2. **`alembic check` will report pending operations while 0004 is unapplied.** The live DB sits
+   at revision `0005`, so an `alembic check` sees `product_embeddings`
    as a missing table. That is expected drift from an unapplied migration, not model drift — but
    the Phase 4 exit proof ("no model drift") can only be demonstrated once the extension loads and
    `upgrade head` succeeds. Separately, confirm the HNSW index and the custom `vector(384)` /
    `TSVECTOR` types do not trip autogenerate once applied (custom `UserDefinedType`s are commonly
    flagged); add them to Alembic's `compare_type`/ignore rules if they do.
 
-3. **Seed metadata is stale.** `seed.py` writes `schema_stage = "phase-3"` and prints
-   "Phase 3 seed applied" though the repo is at Phase 4. Harmless, but update the stage string so
-   the metadata reflects reality.
+3. **Resolved: seed metadata now identifies Phase 4.**
 
 4. **Demo products rely on the search-document trigger.** `DEMO_PRODUCTS` omit `search_document`
    (NOT NULL in the model). This works only because migration `0003` installs a `BEFORE INSERT`

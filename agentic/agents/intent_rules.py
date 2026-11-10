@@ -207,3 +207,68 @@ def classify(message: str) -> RuleDecision:
         constraints=constraints,
         rationale="not enough detail to search",
     )
+
+
+_FOLLOW_UP_TERMS = (
+    "another",
+    "cheaper",
+    "different",
+    "higher rated",
+    "more like",
+    "more options",
+    "similar",
+    "those",
+    "them",
+    "ones",
+)
+_GENERIC_FOLLOW_UP_WORDS = frozenset(
+    {
+        "another",
+        "cheaper",
+        "different",
+        "higher",
+        "more",
+        "one",
+        "ones",
+        "options",
+        "please",
+        "rated",
+        "similar",
+        "them",
+        "those",
+    }
+)
+
+
+def classify_with_history(message: str, history: list[dict[str, Any]]) -> RuleDecision:
+    """Resolve short search follow-ups from bounded, persisted conversation history."""
+    current = classify(message)
+    lowered = message.lower()
+    is_follow_up = any(term in lowered for term in _FOLLOW_UP_TERMS)
+    if current.route in {"cart", "compare", "smalltalk"} or not is_follow_up:
+        return current
+
+    previous: RuleDecision | None = None
+    for item in reversed(history):
+        if item.get("role") != "user":
+            continue
+        decision = classify(str(item.get("content", "")))
+        if decision.route == "search":
+            previous = decision
+            break
+    if previous is None:
+        return current
+
+    current_terms = set(build_search_query(message).lower().split())
+    query = current.search_query
+    if not query or current_terms <= _GENERIC_FOLLOW_UP_WORDS:
+        query = previous.search_query
+
+    constraints = dict(previous.constraints)
+    constraints.update(current.constraints)
+    return RuleDecision(
+        route="search",
+        search_query=query,
+        constraints=constraints,
+        rationale="elliptical follow-up resolved from conversation history",
+    )
