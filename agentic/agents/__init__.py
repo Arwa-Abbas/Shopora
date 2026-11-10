@@ -1,6 +1,7 @@
 """Specialized agents for the shopping workflow."""
 
 from agentic.agents import (
+    budget_agent,
     catalog_agent,
     intent_rules,
     response_agent,
@@ -9,6 +10,7 @@ from agentic.agents import (
 )
 
 __all__ = [
+    "budget_agent",
     "catalog_agent",
     "intent_rules",
     "response_agent",

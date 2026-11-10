@@ -281,3 +281,68 @@ def test_review_agent_survives_a_failing_review_tool() -> None:
     assert result["review_analyses"] == {}
     assert result["degraded"]
     assert any(event["status"] == "error" for event in result["trace"])
+
+
+def test_lower_star_rating_can_outscore_a_higher_one_on_review_evidence() -> None:
+    """The tie-break is not about ties: 4.9 from a thin, unverified, complaining
+    sample must be able to lose to 4.3 backed by helpful verified praise."""
+    thin_high = analyze_reviews(
+        parent_asin="HIGH_STARS",
+        reviews=[
+            _review("h1", 5.0, "Runs small and the seams frayed", helpful=0,
+                    verified=False, age_days=1200),
+            _review("h2", 5.0, "Not as described, poor quality fabric", helpful=0,
+                    verified=False, age_days=1300),
+        ],
+        total_reviews=2,
+        aggregate_rating=4.9,
+        rating_number=2,
+        now=NOW,
+    )
+    solid_lower = analyze_reviews(
+        parent_asin="LOWER_STARS",
+        reviews=[
+            _review("l1", 4.0, "Great quality, true to size, very comfortable", helpful=60),
+            _review("l2", 4.0, "Well made and holds up, would buy again", helpful=45),
+            _review("l3", 5.0, "Excellent value, soft fabric, fits well", helpful=30),
+            _review("l4", 4.0, "Durable and still looks great after a year", helpful=20),
+        ],
+        total_reviews=2400,
+        aggregate_rating=4.3,
+        rating_number=2400,
+        now=NOW,
+    )
+
+    assert thin_high.aggregate_rating > solid_lower.aggregate_rating
+    assert solid_lower.quality_score > thin_high.quality_score
+
+
+@pytest.mark.parametrize("stars", [3.2, 4.0, 4.4, 4.8])
+def test_review_quality_separates_products_at_any_rating_level(stars: float) -> None:
+    """The mechanism is rating-agnostic: it works wherever the two sit."""
+    good = analyze_reviews(
+        parent_asin="G",
+        reviews=[
+            _review("g1", stars, "Great quality and true to size", helpful=30),
+            _review("g2", stars, "Comfortable, well made, holds up", helpful=18),
+            _review("g3", stars, "Soft fabric, fits well", helpful=9),
+        ],
+        total_reviews=900,
+        aggregate_rating=stars,
+        rating_number=900,
+        now=NOW,
+    )
+    bad = analyze_reviews(
+        parent_asin="B",
+        reviews=[
+            _review("b1", stars, "Cheaply made and runs small", helpful=0,
+                    verified=False, age_days=1100),
+            _review("b2", stars, "Fell apart, not as described", helpful=0,
+                    verified=False, age_days=1150),
+        ],
+        total_reviews=2,
+        aggregate_rating=stars,
+        rating_number=2,
+        now=NOW,
+    )
+    assert good.quality_score > bad.quality_score
