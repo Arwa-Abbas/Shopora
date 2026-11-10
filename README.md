@@ -9,9 +9,9 @@ Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain 
 
 | Area | Available now | Planned |
 | --- | --- | --- |
-| Dashboard | Live agent chat wired to the backend, data-backed Discover catalog, product/review details, real-time agent trace panel, collapsible navigation, Settings, light/dark mode | Missions, comparisons, saved items, cart UI |
-| API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat`, interactive API docs | Missions, recommendations, cart, SSE trace stream |
-| Agents | Router / Catalog / Response on LangGraph with conditional routing, a provider abstraction (Gemini or deterministic), typed catalog tools, structured outputs, and per-run trace events | Budget, review, recommendation, comparison and cart agents; memory; MCP |
+| Dashboard | Live agent chat wired to the backend, ranked recommendation cards with score breakdowns, review summaries and budget breakdown, data-backed Discover catalog, product/review details, real-time agent trace panel, collapsible navigation, Settings, light/dark mode | Missions, comparisons, saved items, cart UI |
+| API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat` with ranked recommendations, budget flags and review evidence, interactive API docs | Missions, cart, SSE trace stream |
+| Agents | Router / Catalog / Budget / Review / Recommendation / Response on LangGraph with conditional routing and a parallel analysis fan-out, a provider abstraction (Gemini or deterministic), typed catalog and review tools, structured outputs, and per-run trace events | Product discovery (live external prices), comparison and cart agents; memory; MCP |
 | Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index, pgvector retrieval and evaluation tools | Full-catalog embedding coverage |
 
 ## Technology
@@ -24,8 +24,9 @@ Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain 
 ```text
 Shopora/
 ├── agentic/                 # LangGraph workflow, agents, prompts, tools, providers
-│   ├── agents/              #   router / catalog / response + deterministic intent rules
-│   ├── models/              #   LLM provider abstraction (Gemini + fallback)
+│   ├── agents/              #   router / catalog / budget / review / recommendation / response
+│   ├── analysis/            #   deterministic budget, review and ranking maths (no LLM)
+│   ├── models/              #   LLM provider abstraction (Gemini + model fallback chain)
 │   ├── prompts/             #   versioned, schema-validated prompt JSON
 │   ├── tools/               #   typed adapters over the backend service layer
 │   ├── skills/              #   per-capability SKILL.md contracts
@@ -156,22 +157,31 @@ LLM_PROVIDER=none
 # Gemini: the LLM normalizes intent and writes the reply prose.
 LLM_PROVIDER=gemini
 LLM_MODEL=gemini-3.1-flash-lite
+LLM_FALLBACK_MODELS=gemini-2.5-flash,gemini-2.5-flash-lite,gemini-2.0-flash
 LLM_API_KEY=your-key-here
 ```
 
-Gemini model IDs change between releases, so confirm the one your key accepts before
-starting the API:
+Gemini model IDs change between releases, so `LLM_FALLBACK_MODELS` is tried in order when
+the primary model is unavailable for your key. A stale primary id therefore falls back to a
+working model instead of silently dropping the whole turn onto the deterministic path, and
+the first model that answers is reused for the rest of the process.
+
+Confirm what your key accepts before starting the API:
 
 ```bash
 python -m agentic.models.check
 ```
 
-It lists every model your key can call, flags the configured one, and sends a one-word test
-prompt. If `LLM_MODEL` is wrong it says so — set it to an ID from the list.
+It prints the model chain, lists every model your key can call, flags the configured one,
+and sends a one-word test prompt, reporting which model actually answered.
 
-> **Design note.** Deterministic code always owns filtering, constraints, and ranking. The
-> LLM only classifies intent and writes prose grounded in retrieved facts, so a provider
-> outage degrades the wording rather than breaking the turn or inventing products.
+> **Design note.** Deterministic code always owns filtering, constraints, scoring, and
+> ranking. Budget arithmetic, review quality, and the final top-k order are computed in
+> `agentic/analysis/` with no model involved, so the same state always produces the same
+> ranking and a hard constraint can never be outweighed by a soft score. The LLM only
+> classifies intent and writes prose grounded in those computed facts, so a provider outage
+> degrades the wording rather than breaking the turn, reordering results, or inventing
+> products.
 
 ### 6. Start the backend and frontend
 
@@ -206,7 +216,15 @@ indicator needs a working database connection.
 
 In the chat, start with `hi` (routes to small talk), then try
 `running shoes under $40 with good reviews` to see grounded product cards and the agent
-trace panel populate. Or call the API directly:
+trace panel populate.
+
+Then ask `which running shoes should I buy under $60?`. That phrasing routes to
+`recommend` instead of `search`, so the Budget and Review agents run in parallel and the
+Recommendation agent returns a ranked shortlist: each pick shows the four weighted score
+components behind its position, what reviewers praised or complained about with the review
+count it was read from, and a collapsible list of anything a hard constraint ruled out.
+Compare the trace panel between the two questions to see the Router activating only the
+agents each query needs. Or call the API directly:
 
 **Windows**
 ```bat
@@ -388,7 +406,7 @@ setup. Dataset import and pgvector activation must be repeated on each developer
 - [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
 - [x] **Phase 4 — retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
 - [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
-- [ ] **Phase 6 — recommendations:** budget, review, and recommendation agents.
+- [x] **Phase 6 — recommendations:** deterministic budget eligibility and value signals, composite review-quality scoring that separates products sharing a star rating, and hard-constraint-first top-k ranking with explainable score components, fanned out in parallel behind a dedicated `recommend` route.
 - [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
 - [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.
 - [ ] **Phase 9 — product polish:** comparisons, SSE traces, responsive and accessibility work.
