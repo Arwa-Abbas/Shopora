@@ -154,3 +154,144 @@ def test_history_returns_the_saved_trace(client, monkeypatch) -> None:
 @pytest.mark.parametrize("payload", [{"message": ""}, {"message": "   "}, {}])
 def test_blank_messages_are_rejected(client, payload) -> None:
     assert client.post("/api/chat", json=payload).status_code == 422
+
+
+# -- Phase 6: the recommend route over HTTP ---------------------------------
+
+RANKED_PAIR = [
+    {
+        **CANDIDATE,
+        "parent_asin": "P1",
+        "title": "Well reviewed runner",
+        "historical_price": 45.0,
+        "average_rating": 4.0,
+        "rating_number": 1500,
+    },
+    {
+        **CANDIDATE,
+        "parent_asin": "P2",
+        "title": "Thinly reviewed runner",
+        "historical_price": 45.0,
+        "average_rating": 4.0,
+        "rating_number": 4,
+    },
+]
+
+REVIEW_ROWS = {
+    "P1": (
+        [
+            {
+                "id": "p1r1",
+                "rating": 4.0,
+                "title": "",
+                "body": "Great quality, true to size and very comfortable",
+                "helpful_vote": 40,
+                "verified_purchase": True,
+                "review_timestamp": None,
+            }
+        ],
+        1500,
+    ),
+    "P2": (
+        [
+            {
+                "id": "p2r1",
+                "rating": 4.0,
+                "title": "",
+                "body": "Cheaply made, runs small and the seams frayed",
+                "helpful_vote": 0,
+                "verified_purchase": False,
+                "review_timestamp": None,
+            }
+        ],
+        4,
+    ),
+}
+
+
+@pytest.fixture
+def recommend_client(client, monkeypatch: pytest.MonkeyPatch):
+    """The same client, but with a catalog of two equally rated products and
+    review rows, so the recommend route can actually rank."""
+
+    def fake_build_deps(_db, *, provider=None, max_results=8):
+        return AgentDeps(
+            search_catalog=lambda *_: ([dict(row) for row in RANKED_PAIR], 2),
+            get_reviews=lambda asin, limit: REVIEW_ROWS.get(asin, ([], 0)),
+            provider=None,
+            max_results=max_results,
+        )
+
+    monkeypatch.setattr(chat_api, "build_deps", fake_build_deps)
+    return client
+
+
+def test_recommend_turn_returns_ranked_candidates_with_score_components(
+    recommend_client,
+) -> None:
+    response = recommend_client.post(
+        "/api/chat", json={"message": "which running shoes should i buy"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+
+    assert body["route"] == "recommend"
+    # The better-reviewed product leads, and the client is given ranked order.
+    assert [item["parent_asin"] for item in body["candidates"]] == ["P1", "P2"]
+    top = body["candidates"][0]
+    assert set(top["score_components"]) == {
+        "relevance",
+        "review_quality",
+        "affordability",
+        "preference_match",
+    }
+    assert top["evidence_refs"] == ["p1r1"]
+
+
+def test_recommend_turn_exposes_the_ranking_budget_and_reviews(recommend_client) -> None:
+    body = recommend_client.post(
+        "/api/chat", json={"message": "which running shoes should i buy under $60"}
+    ).json()
+
+    recommendation = body["recommendation"]
+    assert recommendation["sort_method"] == "weighted_deterministic_v1"
+    assert abs(sum(recommendation["weights"].values()) - 1.0) < 1e-9
+    assert "historical" in recommendation["data_freshness"]
+    assert recommendation["explanation"]
+
+    assert body["budget"]["max_price"] == 60.0
+    assert body["budget"]["eligible_count"] == 2
+    assert body["reviews"]["P1"]["quality_score"] > body["reviews"]["P2"]["quality_score"]
+
+
+def test_recommend_turn_reports_what_a_hard_constraint_excluded(recommend_client) -> None:
+    body = recommend_client.post(
+        "/api/chat", json={"message": "recommend running shoes under $10"}
+    ).json()
+
+    assert body["candidates"] == []
+    excluded = body["recommendation"]["excluded"]
+    assert {entry["reason"] for entry in excluded} == {"over_budget"}
+    assert all(entry["detail"] for entry in excluded)
+
+
+def test_search_turn_carries_no_recommendation_payload(recommend_client) -> None:
+    """The cheap route must not pay for, or pretend to have, a ranking."""
+    body = recommend_client.post("/api/chat", json={"message": "show me running shoes"}).json()
+    assert body["route"] == "search"
+    assert body["recommendation"] is None
+    assert body["budget"] == {}
+    assert body["reviews"] == {}
+
+
+def test_recommendation_payload_is_persisted_for_replay(recommend_client) -> None:
+    recommend_client.post(
+        "/api/chat", json={"message": "which running shoes should i buy"}
+    )
+    assistant_turns = [
+        entry for entry in recommend_client.stored if entry["role"] == "assistant"
+    ]
+    saved = assistant_turns[-1]["recommendations"]
+    assert saved["recommendation"]["explanation"]
+    assert saved["budget"]
+    assert saved["reviews"]["P1"]["quality_score"] > 0

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -53,6 +53,12 @@ class ChatMessage(Base):
     # Grounded candidates and trace events for this turn, as returned to the UI.
     candidates: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     trace: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
+    # Phase 6: the ranking, budget assessment and review analyses behind this
+    # turn, so the dashboard can replay a recommendation after a refresh
+    # instead of re-running the agents.
+    recommendations: Mapped[dict] = mapped_column(
+        JSONB, default=dict, nullable=False, server_default=text("'{}'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

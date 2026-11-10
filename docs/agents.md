@@ -98,3 +98,46 @@ Emit the trace events listed in `architecture.md` for every run and tool call, w
 durations, and statuses. The cart approval flow is prepare → interrupt → explicit user
 decision → commit, with a single-use expiring token; a rejected or expired approval leaves the
 cart unchanged. Nothing writes to a user's cart without a logged-in user's explicit approval.
+
+## Phase 6 implementation status
+
+The analysis agents are implemented as deterministic modules under
+`agentic/analysis/` with thin agent nodes over them, so every number behind a
+recommendation is reproducible and testable without a model or a network.
+
+| Agent | Module | LLM | Tools |
+| --- | --- | --- | --- |
+| Budget | `analysis/budget.py` | none | none (pure transform of catalog output) |
+| Review Intelligence | `analysis/reviews.py`, `analysis/sentiment.py` | none | `get_product_reviews` |
+| Recommendation | `analysis/ranking.py` | explanation only | none |
+
+**Review quality** (`quality_score`, 0–1): Bayesian-shrunk rating 0.40,
+helpful-vote-weighted rating 0.20, lexicon sentiment 0.20, verified-purchase
+ratio 0.10, recency 0.10, minus 0.04 per recurring risk complaint. See ADR-014.
+
+**Final ranking** (`weighted_deterministic_v1`): relevance 0.35, review quality
+0.30, affordability 0.20, preference match 0.15, after hard-constraint
+filtering. Ties break on review confidence, then rating count, then ASIN.
+See ADR-016.
+
+**Realised routes.** `CATALOG_ROUTES = {search, recommend}` and the narrower
+`RECOMMEND_ROUTES = {recommend}` decide the two conditional edges:
+
+```text
+"show me running shoes"                 router -> catalog -> response
+"which running shoes should i buy"      router -> catalog -> [budget || review] -> recommendation -> response
+"recommend running shoes under $20"     ... -> recommendation (all excluded: over_budget) -> response
+"hello"                                 router -> response                     (no database call)
+```
+
+Budget and Review run concurrently in one LangGraph superstep and join at
+Recommendation. This is safe by construction: `trace` and `degraded` use
+additive reducers, and the two branches own disjoint keys
+(`budget_assessment`, `review_analyses`).
+
+**Persistence and UI.** Migration `20261110_0006` adds `chat_messages.recommendations`,
+holding the ranking, budget assessment and review analyses, so a refresh replays
+a recommendation instead of re-running the agents. On the `recommend` route the
+API returns the *ranked* candidates — including when the ranking rejected
+everything, with `recommendation.excluded` carrying the reasons — so the list the
+user sees always matches the explanation that justifies it.

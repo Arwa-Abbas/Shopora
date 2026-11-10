@@ -76,9 +76,38 @@ elliptical follow-up such as `cheaper ones` without mixing trace events between 
 
 The agent roles, shared state, routing, data contracts, and prompt/skill wiring are specified in `docs/agents.md`; the per-capability contracts live in `agentic/skills/`.
 
-## Phase 6 - budget, review and recommendations
+## Phase 6 - budget, review and recommendations (implemented)
 
-Add deterministic budget logic and scoring plus evidence-grounded review and recommendation agents.
+- [x] Deterministic budget eligibility with exact remaining-budget/gap arithmetic, explicit
+      `price_unknown` treatment, affordability and dollars-per-star value signals
+      (`agentic/analysis/budget.py`).
+- [x] Review retrieval and sampling with a composite `quality_score` that separates products
+      sharing a star rating: Bayesian shrinkage, helpful-vote weighting, negation-aware lexicon
+      sentiment, verified ratio, recency, and a recurring-complaint penalty
+      (`agentic/analysis/{reviews,sentiment}.py`). Aspect themes and every claim carry real
+      review ids as `evidence_refs`.
+- [x] Deterministic relevance/quality/value ranking with hard constraints applied *before*
+      scoring and explainable `score_components` (`agentic/analysis/ranking.py`).
+- [x] Budget, Review and Recommendation agents, with Budget and Review fanned out in parallel
+      and joined at Recommendation.
+- [x] A `recommend` route distinct from `search`, so a plain search still pays for one catalog
+      call and non-catalog routes touch no database.
+- [x] Versioned `recommendation` and `review_summary` prompts; `allowed_tools` validated against
+      the canonical tool registry at load time.
+- [x] Ranked candidates, budget breakdown and review summaries persisted
+      (migration `20261110_0006`) and rendered on the dashboard.
+
+Exit proof: 150 tests pass and ruff is clean. An over-budget product with a perfect review
+score is excluded while a poorly reviewed one inside budget is returned, so no soft signal
+overrides a hard constraint. Two products sharing a rating are ordered by review quality, and a
+lower-rated product with strong, helpful, verified reviews outranks a higher-rated one with a
+thin unverified sample. `search` triggers no review reads and no ranking; `recommend` runs the
+full fan-out under one `run_id` with both parallel branches present in the trace.
+
+Deliberate deviation from the proposal's agent list: the Product Discovery agent (live external
+sources) and the Cart agent are not part of this phase. Discovery needs an authorized external
+provider and Cart requires the approval gate specified for Phase 8; both are tracked there
+rather than stubbed here.
 
 ## Phase 7 - MCP
 

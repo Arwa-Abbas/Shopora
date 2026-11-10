@@ -59,6 +59,7 @@ def add_message(
     route: str | None = None,
     candidates: list[dict[str, Any]] | None = None,
     trace: list[dict[str, Any]] | None = None,
+    recommendations: dict[str, Any] | None = None,
 ) -> ChatMessage:
     message = ChatMessage(
         id=new_id(),
@@ -69,6 +70,7 @@ def add_message(
         route=route,
         candidates=candidates or [],
         trace=(trace or [])[:MAX_STORED_TRACE_EVENTS],
+        recommendations=recommendations or {},
     )
     db.add(message)
     db.flush()

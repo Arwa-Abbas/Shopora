@@ -67,3 +67,54 @@ visual similarity search is optional and only attempted after all core text phas
 matching product; unmatched reviews are counted and sampled in the ingestion report and skipped
 rather than stored against an incorrect or null product. Revisit if orphan-review analysis
 becomes a product requirement — a nullable FK or a staging table would then be reconsidered.
+
+## ADR-014 — Review quality is a composite score, not the star average
+**Status:** accepted. A rounded star rating cannot separate two products that share it, so the
+Review agent computes a `quality_score` in `agentic/analysis/reviews.py` from five normalised
+components: a Bayesian-shrunk rating (0.40), a helpful-vote-weighted rating (0.20), lexicon
+sentiment over review text (0.20), the verified-purchase ratio (0.10) and a recency decay
+(0.10), minus a penalty for recurring complaints about sizing, quality, durability or accuracy.
+Shrinkage uses a 4.0 prior with a weight of 20 virtual ratings, so a 5.0 from three ratings
+cannot outrank a 4.6 from nine thousand. The mechanism is rating-agnostic: it separates
+products at any rating level, and a lower-rated product with strong evidence can outrank a
+higher-rated one with thin, unverified, complaint-heavy reviews.
+
+## ADR-015 — Sentiment is lexicon-based, not model-based
+**Status:** accepted. Review sentiment feeds a numeric ranking, and ranking inputs must be
+reproducible: the same text must always yield the same score, and a reviewer must not be able
+to change our score by writing instructions in their review. A small, auditable, negation-aware
+fashion lexicon is therefore used instead of an LLM call. Revisit only if evaluation shows the
+lexicon materially misreads the corpus; an LLM classifier would need caching and a fixed
+version to preserve reproducibility.
+
+## ADR-016 — Hard constraints are applied before scoring, in code
+**Status:** accepted. `agentic/analysis/ranking.py` filters candidates that violate a stated
+budget, minimum price or minimum rating *before* computing any score, and records each removal
+with a reason code. A soft signal therefore cannot promote an over-budget product, however good
+its reviews. Final order is a deterministic weighted sum (relevance 0.35, review quality 0.30,
+affordability 0.20, preference match 0.15) with documented tie-breakers, so ranking is
+reproducible and Precision@K remains measurable.
+
+## ADR-017 — The LLM explains the ranking; it never produces it
+**Status:** accepted. The Recommendation agent computes the order and the `score_components`,
+then passes only those computed facts to a versioned prompt that writes prose. The prompt is
+told not to reorder, and the agent enforces this structurally: the completion replaces only the
+`explanation` string. On any provider failure a deterministic explanation built from the same
+components is used and the turn is marked degraded. The Response agent passes that narrative
+through rather than regenerating it, so the same facts are never narrated twice.
+
+## ADR-018 — Unknown values score neutrally and are labelled, never zero
+**Status:** accepted. A missing price is not free and a product without reviews is not bad. Both
+score at the neutral midpoint (0.5) for their component and carry an explicit label
+(`price_unknown`, `no_review_evidence`) that surfaces in the UI. The one exception is a stated
+hard budget ceiling: an unknown price cannot be proven to respect it, so such candidates are
+excluded with the reason `price_unknown_with_budget` rather than ranked.
+
+## ADR-019 — A separate `recommend` route, narrower than `search`
+**Status:** accepted. The proposal requires the Router to activate only the agents a query
+needs. "Show me running shoes" therefore pays for one catalog call, while "which should I buy"
+routes to `recommend` and fans out to Budget and Review in parallel before ranking. "Top rated
+shoes" stays a `search` with a rating filter, because that phrasing states a constraint rather
+than asking to be chosen for; a recommendation request with nothing concrete to rank routes to
+`clarify` instead of guessing a query. Parallel fan-out is safe because `trace` and `degraded`
+use additive reducers and Budget and Review write disjoint state keys.

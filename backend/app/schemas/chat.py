@@ -40,6 +40,31 @@ class CandidateResponse(BaseModel):
     score: float = 0.0
     price_unknown: bool = False
     match_reasons: list[str] = Field(default_factory=list)
+    # Present on the recommend route, where the candidate has been ranked.
+    score_components: dict[str, float] = Field(default_factory=dict)
+    labels: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    evidence_refs: list[str] = Field(default_factory=list)
+
+
+class ExcludedCandidateResponse(BaseModel):
+    """A candidate a hard constraint removed before ranking, and why."""
+
+    parent_asin: str
+    title: str | None = None
+    reason: str
+    detail: str | None = None
+
+
+class RecommendationResponse(BaseModel):
+    """The ranking behind a recommend turn, with its scoring made explicit."""
+
+    explanation: str = ""
+    sort_method: str = ""
+    weights: dict[str, float] = Field(default_factory=dict)
+    data_freshness: str = ""
+    excluded: list[ExcludedCandidateResponse] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 class ChatResponse(BaseModel):
@@ -47,8 +72,12 @@ class ChatResponse(BaseModel):
     run_id: str
     route: str
     reply: str
+    #: On the recommend route these are the ranked picks, in ranked order.
     candidates: list[CandidateResponse] = Field(default_factory=list)
     candidate_total: int = 0
+    recommendation: RecommendationResponse | None = None
+    budget: dict[str, Any] = Field(default_factory=dict)
+    reviews: dict[str, Any] = Field(default_factory=dict)
     trace: list[TraceEventResponse] = Field(default_factory=list)
     degraded: list[str] = Field(default_factory=list)
 
@@ -63,6 +92,7 @@ class ChatMessageResponse(BaseModel):
     route: str | None
     candidates: list
     trace: list[TraceEventResponse] = Field(default_factory=list)
+    recommendations: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 

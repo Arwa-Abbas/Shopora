@@ -2,17 +2,25 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { useChatStore, type ChatCandidate, type ChatMessage } from "@/components/chat-store";
+import {
+  useChatStore,
+  type BudgetAssessment,
+  type ChatCandidate,
+  type ChatMessage,
+  type Recommendation,
+  type ReviewAnalysis,
+} from "@/components/chat-store";
 import { describeTraceEvent } from "@/components/agent-trace";
 
 const prompts = [
   { eyebrow: "STYLE", title: "Build an outfit", detail: "Find pieces for an occasion or an everyday look", prompt: "Show me comfortable everyday sneakers" },
   { eyebrow: "BUDGET", title: "Shop smarter", detail: "Discover the best options within your price range", prompt: "Find summer dresses under $40 with good reviews" },
-  { eyebrow: "COMPARE", title: "Choose confidently", detail: "See the important differences between a few items", prompt: "Compare the first two" },
+  { eyebrow: "ADVICE", title: "Let Shopora choose", detail: "Get a ranked shortlist weighed on reviews, budget and fit", prompt: "Which running shoes should I buy under $60?" },
 ];
 
 const routeLabels: Record<string, string> = {
   search: "Catalog search",
+  recommend: "Ranked recommendation",
   compare: "Comparison",
   cart: "Cart",
   clarify: "Needs detail",
@@ -69,6 +77,238 @@ function ProductResults({ candidates }: { candidates: ChatCandidate[] }) {
   );
 }
 
+/** Human wording for the score components, in the order they are weighted. */
+const componentLabels: Array<[string, string]> = [
+  ["relevance", "Relevance"],
+  ["review_quality", "Review quality"],
+  ["affordability", "Affordability"],
+  ["preference_match", "Preference fit"],
+];
+
+const labelCopy: Record<string, string> = {
+  within_budget: "Within budget",
+  price_unknown: "Price not recorded",
+  no_review_evidence: "No review evidence",
+  low_review_confidence: "Few reviews",
+};
+
+const exclusionCopy: Record<string, string> = {
+  over_budget: "Over budget",
+  below_minimum: "Below your minimum price",
+  price_unknown_with_budget: "Price unknown, cannot confirm budget",
+  below_min_rating: "Rated below your minimum",
+};
+
+const aspectCopy: Record<string, string> = {
+  sizing: "sizing and fit",
+  quality: "quality",
+  durability: "durability",
+  comfort: "comfort",
+  value: "value",
+  appearance: "look",
+  accuracy: "matching the description",
+  shipping: "shipping",
+};
+
+function percent(value: number) {
+  return `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
+}
+
+function aspectList(items: Array<{ aspect: string }>) {
+  return items.map((item) => aspectCopy[item.aspect] ?? item.aspect).join(", ");
+}
+
+/** Why this product ranked where it did, straight from the computed score. */
+function ScoreBreakdown({ components }: { components: Record<string, number> }) {
+  const present = componentLabels.filter(([key]) => components[key] != null);
+  if (present.length === 0) return null;
+  return (
+    <dl className="rec-score">
+      {present.map(([key, label]) => (
+        <div className="rec-score-row" key={key}>
+          <dt>{label}</dt>
+          <dd>
+            <span className="rec-score-bar" aria-hidden="true">
+              <span style={{ width: percent(components[key]) }} />
+            </span>
+            <small>{percent(components[key])}</small>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What reviewers actually said, with the sample it came from. */
+function ReviewSummary({ analysis }: { analysis: ReviewAnalysis }) {
+  const sample =
+    analysis.total_reviews > analysis.sampled_reviews
+      ? `${analysis.sampled_reviews} of ${analysis.total_reviews.toLocaleString()} reviews`
+      : `${analysis.sampled_reviews} ${analysis.sampled_reviews === 1 ? "review" : "reviews"}`;
+
+  return (
+    <div className="rec-reviews">
+      <span className="rec-reviews-head">
+        Reviews: {percent(analysis.quality_score)} quality score
+        <small>
+          read across {sample} · confidence {percent(analysis.confidence)}
+        </small>
+      </span>
+      {analysis.aggregate_rating != null && analysis.bayesian_rating != null && (
+        <p className="rec-reviews-rating">
+          Catalog average ★ {analysis.aggregate_rating.toFixed(1)}; weighted for how many
+          ratings back it, ★ {analysis.bayesian_rating.toFixed(2)}.
+        </p>
+      )}
+      {analysis.pros.length > 0 && (
+        <p className="rec-reviews-pro">Reviewers praise {aspectList(analysis.pros)}.</p>
+      )}
+      {analysis.cons.length > 0 && (
+        <p className="rec-reviews-con">Reviewers raise concerns about {aspectList(analysis.cons)}.</p>
+      )}
+      {analysis.caveats.length > 0 && (
+        <ul className="rec-caveats">
+          {analysis.caveats.map((caveat) => (
+            <li key={caveat}>{caveat}</li>
+          ))}
+        </ul>
+      )}
+      {analysis.sampled_reviews === 0 && (
+        <p className="rec-reviews-con">No review text is available for this product.</p>
+      )}
+    </div>
+  );
+}
+
+function BudgetBreakdown({ budget }: { budget: BudgetAssessment }) {
+  const hasCeiling = budget.max_price != null;
+  return (
+    <div className="rec-budget">
+      <span className="rec-budget-head">
+        {hasCeiling ? `Budget ${formatPrice(budget.max_price)}` : "No budget set"}
+      </span>
+      <ul>
+        <li>
+          <strong>{budget.eligible_count}</strong> within budget
+        </li>
+        {budget.over_budget_count > 0 && (
+          <li>
+            <strong>{budget.over_budget_count}</strong> over budget
+          </li>
+        )}
+        {budget.price_unknown_count > 0 && (
+          <li>
+            <strong>{budget.price_unknown_count}</strong> with no recorded price
+          </li>
+        )}
+        {budget.cheapest_price != null && (
+          <li>
+            cheapest <strong>{formatPrice(budget.cheapest_price)}</strong>
+            {budget.median_price != null && <> · median {formatPrice(budget.median_price)}</>}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+/** The ranked shortlist: order, the score behind it, and what was ruled out. */
+function RecommendationResults({
+  candidates,
+  recommendation,
+  budget,
+  reviews,
+}: {
+  candidates: ChatCandidate[];
+  recommendation: Recommendation;
+  budget?: BudgetAssessment | null;
+  reviews?: Record<string, ReviewAnalysis>;
+}) {
+  return (
+    <div className="chat-results rec">
+      <span className="chat-results-label">
+        {candidates.length > 0
+          ? `Ranked shortlist · ${candidates.length} ${candidates.length === 1 ? "pick" : "picks"}`
+          : "No pick satisfied every requirement"}
+        {recommendation.sort_method && <small> {recommendation.sort_method}</small>}
+      </span>
+
+      {budget && <BudgetBreakdown budget={budget} />}
+
+      <ol className="rec-list">
+        {candidates.map((item, index) => {
+          const analysis = reviews?.[item.parent_asin];
+          const money = budget?.candidates?.[item.parent_asin];
+          return (
+            <li className="rec-item" key={item.parent_asin}>
+              <div className="rec-rank" aria-label={`Rank ${index + 1}`}>
+                {index + 1}
+              </div>
+              <div className="rec-body">
+                <strong title={item.title}>{item.title}</strong>
+                <div className="chat-result-meta">
+                  <span className={item.price_unknown ? "chat-result-price unknown" : "chat-result-price"}>
+                    {formatPrice(item.historical_price)}
+                  </span>
+                  <span className="chat-result-rating">
+                    {item.average_rating == null
+                      ? "Unrated"
+                      : `★ ${item.average_rating.toFixed(1)}${
+                          item.rating_number ? ` (${item.rating_number.toLocaleString()})` : ""
+                        }`}
+                  </span>
+                  {money?.remaining_budget != null && (
+                    <span className="rec-chip good">
+                      {formatPrice(money.remaining_budget)} under budget
+                    </span>
+                  )}
+                  {(item.labels ?? []).map((label) => (
+                    <span className="rec-chip" key={label}>
+                      {labelCopy[label] ?? label}
+                    </span>
+                  ))}
+                </div>
+                {item.score_components && <ScoreBreakdown components={item.score_components} />}
+                {analysis && <ReviewSummary analysis={analysis} />}
+                {(item.evidence_refs ?? []).length > 0 && (
+                  <p className="rec-evidence">
+                    Evidence: {(item.evidence_refs ?? []).length} cited review
+                    {(item.evidence_refs ?? []).length === 1 ? "" : "s"}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      {recommendation.excluded.length > 0 && (
+        <details className="rec-excluded">
+          <summary>
+            Ruled out by your requirements <span>{recommendation.excluded.length}</span>
+          </summary>
+          <ul>
+            {recommendation.excluded.map((entry) => (
+              <li key={entry.parent_asin}>
+                <strong>{entry.title ?? entry.parent_asin}</strong>
+                <small>
+                  {exclusionCopy[entry.reason] ?? entry.reason}
+                  {entry.detail ? ` — ${entry.detail}` : ""}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      <p className="chat-results-note">
+        {recommendation.data_freshness ||
+          "Prices are historical values from the Amazon Reviews 2023 dataset, not live offers."}
+      </p>
+    </div>
+  );
+}
+
 function Message({ message }: { message: ChatMessage }) {
   const isUser = message.role === "user";
   return (
@@ -86,7 +326,16 @@ function Message({ message }: { message: ChatMessage }) {
           <summary>View agent steps <span>{message.trace.length} events</span></summary>
           <ol>{message.trace.map((event, index) => <li key={`${event.timestamp}-${index}`}><strong>{describeTraceEvent(event)}</strong><small>{event.agent}{event.duration_ms != null ? ` · ${Math.round(event.duration_ms)} ms` : ""}</small></li>)}</ol>
         </details>}
-        {!isUser && message.candidates && <ProductResults candidates={message.candidates} />}
+        {!isUser && message.route === "recommend" && message.recommendation ? (
+          <RecommendationResults
+            candidates={message.candidates ?? []}
+            recommendation={message.recommendation}
+            budget={message.budget}
+            reviews={message.reviews}
+          />
+        ) : (
+          !isUser && message.candidates && <ProductResults candidates={message.candidates} />
+        )}
       </div>
     </article>
   );

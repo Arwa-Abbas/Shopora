@@ -18,6 +18,78 @@ export type ChatCandidate = {
   score: number;
   price_unknown: boolean;
   match_reasons: string[];
+  /** Present on the recommend route: the components that produced the rank. */
+  score_components?: Record<string, number>;
+  labels?: string[];
+  reasons?: string[];
+  evidence_refs?: string[];
+};
+
+/** A candidate a hard constraint removed before ranking, and why. */
+export type ExcludedCandidate = {
+  parent_asin: string;
+  title: string | null;
+  reason: string;
+  detail: string | null;
+};
+
+/** The ranking behind a recommend turn. */
+export type Recommendation = {
+  explanation: string;
+  sort_method: string;
+  weights: Record<string, number>;
+  data_freshness: string;
+  excluded: ExcludedCandidate[];
+  notes: string[];
+};
+
+export type ReviewTheme = {
+  aspect: string;
+  mentions: number;
+  sentiment: number;
+  polarity: string;
+  evidence_refs: string[];
+};
+
+/** Deterministic review intelligence for one product. */
+export type ReviewAnalysis = {
+  quality_score: number;
+  confidence: number;
+  aggregate_rating: number | null;
+  sample_rating: number | null;
+  bayesian_rating: number | null;
+  helpful_weighted_rating: number | null;
+  sentiment: number;
+  verified_ratio: number;
+  sampled_reviews: number;
+  total_reviews: number;
+  themes: ReviewTheme[];
+  pros: Array<{ aspect: string; mentions: number; evidence_refs: string[] }>;
+  cons: Array<{ aspect: string; mentions: number; evidence_refs: string[] }>;
+  caveats: string[];
+};
+
+export type BudgetCandidate = {
+  flag: string;
+  price: number | null;
+  remaining_budget: number | null;
+  budget_gap: number | null;
+  affordability: number;
+};
+
+/** Budget verdicts and value signals for the turn. */
+export type BudgetAssessment = {
+  currency: string;
+  max_price: number | null;
+  min_price: number | null;
+  eligible_count: number;
+  over_budget_count: number;
+  price_unknown_count: number;
+  cheapest_price: number | null;
+  median_price: number | null;
+  most_expensive_price: number | null;
+  candidates: Record<string, BudgetCandidate>;
+  notes: string[];
 };
 
 /** One agent trace event, rendered by the activity panel. */
@@ -41,6 +113,9 @@ export type ChatMessage = {
   candidates?: ChatCandidate[];
   trace?: TraceEvent[];
   degraded?: string[];
+  recommendation?: Recommendation | null;
+  budget?: BudgetAssessment | null;
+  reviews?: Record<string, ReviewAnalysis>;
   failed?: boolean;
 };
 
@@ -60,6 +135,9 @@ type ChatResponse = {
   reply: string;
   candidates: ChatCandidate[];
   candidate_total: number;
+  recommendation: Recommendation | null;
+  budget: BudgetAssessment | null;
+  reviews: Record<string, ReviewAnalysis>;
   trace: TraceEvent[];
   degraded: string[];
 };
@@ -72,6 +150,11 @@ type ChatHistoryResponse = {
     route: string | null;
     candidates: ChatCandidate[];
     trace: TraceEvent[];
+    recommendations: {
+      recommendation?: Recommendation;
+      budget?: BudgetAssessment;
+      reviews?: Record<string, ReviewAnalysis>;
+    } | null;
   }>;
 };
 
@@ -99,16 +182,33 @@ function titleFor(text: string) {
 function persistable(conversations: Conversation[]) {
   return conversations.map((item) => ({
     ...item,
-    messages: item.messages.map(({ role, text, route, runId, candidates, trace, degraded, failed }) => ({
-      role,
-      text,
-      route,
-      runId,
-      candidates,
-      trace,
-      degraded,
-      failed,
-    })),
+    messages: item.messages.map(
+      ({
+        role,
+        text,
+        route,
+        runId,
+        candidates,
+        trace,
+        degraded,
+        recommendation,
+        budget,
+        reviews,
+        failed,
+      }) => ({
+        role,
+        text,
+        route,
+        runId,
+        candidates,
+        trace,
+        degraded,
+        recommendation,
+        budget,
+        reviews,
+        failed,
+      }),
+    ),
   }));
 }
 
@@ -165,6 +265,9 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
         route: item.route ?? undefined,
         candidates: item.candidates ?? [],
         trace: item.trace ?? [],
+        recommendation: item.recommendations?.recommendation ?? null,
+        budget: item.recommendations?.budget ?? null,
+        reviews: item.recommendations?.reviews ?? {},
       }));
       if (!mounted.current) return;
       setConversations((current) => current.map((item) => item.id === id ? { ...item, messages: stored } : item));
@@ -236,6 +339,9 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
                 candidates: data.candidates ?? [],
                 trace: data.trace ?? [],
                 degraded: data.degraded ?? [],
+                recommendation: data.recommendation ?? null,
+                budget: data.budget ?? null,
+                reviews: data.reviews ?? {},
               },
             ],
             { sessionId: data.session_id },

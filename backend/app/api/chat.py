@@ -15,6 +15,7 @@ from backend.app.schemas.chat import (
     ChatHistoryResponse,
     ChatRequest,
     ChatResponse,
+    RecommendationResponse,
 )
 from backend.app.services import chat as chat_service
 
@@ -52,9 +53,46 @@ def post_chat(
     )
 
     reply = state.get("reply", "")
-    candidates = state.get("candidates", []) or []
     trace = state.get("trace", []) or []
     route = state.get("route", "clarify")
+    recommendations = state.get("recommendations", {}) or {}
+    ranked = state.get("ranked_candidates", []) or []
+
+    # On the recommend route the ranking is authoritative, so it is what the
+    # client receives and stores. Returning retrieval order here would show the
+    # user a different order than the explanation justifies, and when the
+    # ranking rejected everything it would show over-budget items as results
+    # while the reply says nothing matched. An empty ranking is a real answer;
+    # `recommendation.excluded` carries the reasons.
+    if route == "recommend" and recommendations:
+        candidates = ranked
+    else:
+        candidates = state.get("candidates", []) or []
+
+    # The ranking, budget flags and review evidence are persisted so a refresh
+    # replays the same recommendation instead of re-running the agents.
+    persisted = {
+        key: value
+        for key, value in {
+            "recommendation": {
+                field: recommendations.get(field)
+                for field in (
+                    "explanation",
+                    "sort_method",
+                    "weights",
+                    "data_freshness",
+                    "excluded",
+                    "notes",
+                )
+                if recommendations.get(field) is not None
+            }
+            if recommendations
+            else {},
+            "budget": state.get("budget_assessment", {}) or {},
+            "reviews": state.get("review_analyses", {}) or {},
+        }.items()
+        if value
+    }
 
     chat_service.add_message(
         db,
@@ -65,6 +103,7 @@ def post_chat(
         route=route,
         candidates=candidates,
         trace=trace,
+        recommendations=persisted,
     )
     db.commit()
 
@@ -75,6 +114,13 @@ def post_chat(
         reply=reply,
         candidates=candidates,
         candidate_total=state.get("candidate_total", 0),
+        recommendation=(
+            RecommendationResponse(**persisted["recommendation"])
+            if persisted.get("recommendation")
+            else None
+        ),
+        budget=persisted.get("budget", {}),
+        reviews=persisted.get("reviews", {}),
         trace=trace,
         degraded=state.get("degraded", []),
     )
