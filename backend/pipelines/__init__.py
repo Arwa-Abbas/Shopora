@@ -1,1 +1,1 @@
-"""Offline Amazon Fashion ingestion, preprocessing and indexing."""
+"""Offline Amazon Fashion ingestion, indexing and evaluation."""

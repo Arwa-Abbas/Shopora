@@ -182,7 +182,7 @@ duplicated, and it treats all model-generated text as untrusted input.
 ## Offline pipelines
 
 Offline data engineering lives under `backend/pipelines/` with stable `ingestion/`,
-`preprocessing/`, and `indexing/` subpackages. The Amazon Fashion metadata and reviews are
+`indexing/`, and `evaluation/` subpackages (cleaning happens inside ingestion). The Amazon Fashion metadata and reviews are
 joined by `parent_asin` using bounded-memory streaming jobs; each committed batch advances a
 byte-offset checkpoint in the same transaction, so imports are resumable and idempotent.
 Orphan reviews (no matching product) are counted and sampled, not silently reattached. Raw

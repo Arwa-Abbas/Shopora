@@ -926,3 +926,12 @@ body {
 .page-wrap.wide { max-width: 1500px; }
 .settings-page { max-width: 1100px; }
 .chat-trace-details { max-width: 900px; }
+
+.login-name-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.login-switch { margin: 18px 0 0; color: #75697b; font-size: 12px; text-align: center; }
+.login-switch button { padding: 0; color: #4a3c55; background: none; border: 0; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
+.account-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 24px; margin: 16px 0; }
+.account-details dt { color: var(--muted, #7c7182); font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+.account-details dd { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+
+.marketing-footer.marketing-footer-simple { display: flex; justify-content: center; padding: 28px 24px; text-align: center; }

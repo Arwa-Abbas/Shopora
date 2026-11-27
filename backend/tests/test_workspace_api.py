@@ -28,6 +28,9 @@ class FakeSession:
         self.commits = 0
         self.rollbacks = 0
 
+    def scalars(self, *_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(one_or_none=lambda: None)
+
     def commit(self) -> None:
         self.commits += 1
 

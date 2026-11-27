@@ -35,7 +35,7 @@ Shopora/
 │   └── workflows/           #   typed state and the compiled graph
 ├── backend/
 │   ├── app/                 #   API, config, models, migrations, services, seed
-│   ├── pipelines/           #   ingestion, preprocessing, indexing
+│   ├── pipelines/           #   ingestion, indexing, evaluation
 │   └── tests/
 ├── docs/                    # architecture, agents, decisions, implementation plan
 ├── frontend/                # Next.js application

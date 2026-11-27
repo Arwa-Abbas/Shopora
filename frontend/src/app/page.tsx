@@ -69,6 +69,6 @@ export default function HomePage() {
       <section className="marketing-cta"><span>READY TO SHOP WITH CONTEXT?</span><h2>Bring your next shopping question.</h2><p>Open the sample workspace and see the agent route, retrieve, and explain.</p><Link className="marketing-primary light-button" href="/login">Sign in to Shopora <Arrow /></Link></section>
     </main>
 
-    <footer className="marketing-footer"><Link className="marketing-brand" href="#top"><BrandMark /><span><strong>Shopora</strong><small>AGENTIC SHOPPING</small></span></Link><p>Grounded fashion discovery with an inspectable agent workflow.</p><div><a href="#agent">The agent</a><a href="#capabilities">Capabilities</a><a href="#journey">Shopping journey</a><Link href="/login">Sign in</Link></div><small>© 2026 Shopora · Agentic AI course project</small></footer>
+    <footer className="marketing-footer marketing-footer-simple"><small>Shopora 2026</small></footer>
   </div>;
 }

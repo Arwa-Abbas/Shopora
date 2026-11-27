@@ -72,8 +72,13 @@ function MissionsView() {
 
   function searchInChat(mission: Mission) {
     const c = mission.constraints;
-    const parts = [mission.brief || mission.title];
-    if (typeof c.max_price === "number") parts.push(`under $${c.max_price}`);
+    const brief = mission.brief?.trim() ?? "";
+    const title = mission.title.trim();
+    // Keep the title (it names the item, e.g. "Summer dress") and add the brief unless it repeats it.
+    const parts = [brief.toLowerCase().includes(title.toLowerCase()) ? brief : [title, brief].filter(Boolean).join(", ")];
+    if (typeof c.min_price === "number" && typeof c.max_price === "number") parts.push(`between $${c.min_price} and $${c.max_price}`);
+    else if (typeof c.max_price === "number") parts.push(`under $${c.max_price}`);
+    else if (typeof c.min_price === "number") parts.push(`over $${c.min_price}`);
     if (typeof c.min_rating === "number") parts.push(`${c.min_rating}+ stars`);
     try { window.sessionStorage.setItem("shopora-prefill", parts.join(" ")); } catch { /* optional convenience */ }
     router.push("/chat");

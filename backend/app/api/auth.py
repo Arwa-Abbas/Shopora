@@ -9,7 +9,12 @@ from backend.app.core.config import Settings, get_settings
 from backend.app.core.security import verify_token
 from backend.app.db.models import User
 from backend.app.db.session import get_db
-from backend.app.schemas.workspace import LoginRequest, LoginResponse, UserResponse
+from backend.app.schemas.workspace import (
+    LoginRequest,
+    LoginResponse,
+    RegisterRequest,
+    UserResponse,
+)
 from backend.app.services import accounts
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -59,9 +64,29 @@ def login(
     db: Annotated[Session, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> LoginResponse:
-    user = accounts.authenticate_demo(db, settings, payload.email, payload.password)
+    user = accounts.authenticate(db, settings, payload.email, payload.password)
     if user is None:
         raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    db.commit()
+    return LoginResponse(
+        token=accounts.token_for(user, settings),
+        expires_in=settings.auth_token_ttl_seconds,
+        user=UserResponse.model_validate(user),
+    )
+
+
+@router.post("/register", response_model=LoginResponse, status_code=201)
+def register(
+    payload: RegisterRequest,
+    db: Annotated[Session, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> LoginResponse:
+    """Create an account and sign the new user in."""
+    try:
+        user = accounts.register_user(db, settings, **payload.model_dump())
+    except accounts.AccountError as exc:
+        status = 409 if exc.code == "email_taken" else 422
+        raise HTTPException(status_code=status, detail=exc.message) from exc
     db.commit()
     return LoginResponse(
         token=accounts.token_for(user, settings),

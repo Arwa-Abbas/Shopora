@@ -76,7 +76,13 @@ export default function SettingsPage() {
         <h3>{user ? (user.display_name ?? user.email) : "Guest"}</h3>
         {user ? (
           <>
-            <p>{user.email}. Your cart, saved items, missions, memory and chats are private to this account.</p>
+            <dl className="account-details">
+              <div><dt>First name</dt><dd>{user.first_name || user.display_name?.split(" ")[0] || "—"}</dd></div>
+              <div><dt>Last name</dt><dd>{user.last_name || user.display_name?.split(" ").slice(1).join(" ") || "—"}</dd></div>
+              <div><dt>Email</dt><dd>{user.email}</dd></div>
+              {user.created_at && <div><dt>Member since</dt><dd>{new Date(user.created_at).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })}</dd></div>}
+            </dl>
+            <p>Your cart, saved items, missions, memory and chats are private to this account.</p>
             <div className="settings-actions">
               <button className="settings-button" onClick={clearMemory}>Clear saved preferences</button>
               <button className="settings-button" onClick={() => { logout(); router.push("/login"); }}>Sign out</button>

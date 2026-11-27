@@ -11,12 +11,23 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class RegisterRequest(BaseModel):
+    first_name: str = Field(min_length=1, max_length=60)
+    last_name: str = Field(min_length=1, max_length=60)
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=1, max_length=128)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
     email: str
     display_name: str | None
+    first_name: str | None = None
+    last_name: str | None = None
+    created_at: datetime | None = None
 
 
 class LoginResponse(BaseModel):

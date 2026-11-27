@@ -9,7 +9,16 @@ type AuthState = {
   ready: boolean;
   user: SessionUser | null;
   login: (email: string, password: string) => Promise<void>;
+  register: (details: RegisterDetails) => Promise<void>;
   logout: () => void;
+};
+
+export type RegisterDetails = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  confirm_password: string;
 };
 
 const Context = createContext<AuthState | null>(null);
@@ -38,9 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     saveSession(result.token, result.user, result.expires_in);
   }, []);
 
+  const register = useCallback(async (details: RegisterDetails) => {
+    const result = await apiFetch<LoginResponse>("/api/auth/register", { method: "POST", json: details });
+    saveSession(result.token, result.user, result.expires_in);
+  }, []);
+
   const logout = useCallback(() => clearSession(), []);
 
-  return <Context.Provider value={{ ready, user, login, logout }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ ready, user, login, register, logout }}>{children}</Context.Provider>;
 }
 
 export function useAuth() {

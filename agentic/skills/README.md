@@ -14,7 +14,7 @@ keeps behaviour auditable, and lets us version each capability independently.
 
 ## How skills map to the system
 
-- Skills are read by agents in `agentic/agents/` and bound to tools in `agentic/tools/`.
+- Skills are human-readable capability specs for each agent in `agentic/agents/`, which reach their data only through the tools in `agentic/tools/`. They are documentation and are not loaded at runtime.
 - The authoritative prompt text, model binding, and allowed-tool list for each agent live
   in versioned JSON under `agentic/prompts/` (loaded with schema validation at startup).
   A `SKILL.md` is the human-readable capability spec; the prompt JSON is the runtime wiring.

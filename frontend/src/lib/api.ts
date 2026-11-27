@@ -12,7 +12,14 @@ export const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost
 const SESSION_KEY = "shopora-session-v1";
 const SESSION_EVENT = "shopora:session";
 
-export type SessionUser = { id: string; email: string; display_name: string | null };
+export type SessionUser = {
+  id: string;
+  email: string;
+  display_name: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  created_at?: string | null;
+};
 type StoredSession = { token: string; user: SessionUser; expiresAt: number };
 
 export class ApiError extends Error {
