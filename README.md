@@ -399,23 +399,23 @@ npm run build
 
 ---
 
-## Roadmap
+## Status
 
 Checked items describe code in this repository and verification on the local PostgreSQL 17
 setup. Dataset import and pgvector activation must be repeated on each developer's machine.
 
-- [x] **Phase 1 — foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
-- [x] **Phase 2 — catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
-- [x] **Phase 3 — catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
-- [x] **Phase 4 — retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
-- [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
-- [x] **Phase 6 — recommendations:** deterministic budget eligibility and value signals, composite review-quality scoring that separates products sharing a star rating, and hard-constraint-first top-k ranking with explainable score components, fanned out in parallel behind a dedicated `recommend` route.
-- [x] **Phase 7 — MCP:** an MCP server (`backend/mcp/`) with five bounded read-only catalog tools backed by the same service layer as REST, plus user-scoped preference and approval-gated cart tools. The Catalog and Review agents call this tool layer.
-- [x] **Phase 8 — personal workflows:** sign-in (two demo accounts), explicit memory (also saved from chat), the approval-gated cart with a human-in-the-loop Cart agent, saved items, missions, and the matching dashboard pages.
+- [x] **Foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
+- [x] **Catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
+- [x] **Catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
+- [x] **Retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
+- [x] **Baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
+- [x] **Recommendations:** deterministic budget eligibility and value signals, composite review-quality scoring that separates products sharing a star rating, and hard-constraint-first top-k ranking with explainable score components, fanned out in parallel behind a dedicated `recommend` route.
+- [x] **MCP:** an MCP server (`backend/mcp/`) with five bounded read-only catalog tools backed by the same service layer as REST, plus user-scoped preference and approval-gated cart tools. The Catalog and Review agents call this tool layer.
+- [x] **Personal workflows:** account sign-up and sign-in (plus two demo accounts), explicit memory (also saved from chat), the approval-gated cart with a human-in-the-loop Cart agent, saved items, missions, and the matching dashboard pages.
 - [x] **Product Discovery (live web):** the shopper chooses catalog or live web; web results go through the Budget and Recommendation agents.
-- [~] **Phase 9 — product polish:** comparison in chat is done. SSE traces and a responsive/accessibility pass remain.
-- [~] **Phase 10 — evaluation and release:** the evaluation harness is built; run it on the full catalog. Docker packaging is out of scope.
-- [ ] **Phase 11 — optional visual search.**
+- [~] **Product polish:** comparison in chat is done. SSE traces and a responsive/accessibility pass remain.
+- [~] **Evaluation and release:** the evaluation harness is built; run it on the full catalog. Docker packaging is out of scope.
+- [ ] **Visual search (optional, not started).**
 
 ## Accounts, memory and the approval-gated cart
 
@@ -494,7 +494,7 @@ The account tools need `SHOPORA_MCP_TOKEN` set to a token from `POST /api/auth/l
 - [Agents](docs/agents.md) — agent roles, shared state, routing, data contracts.
 - [Decisions](docs/decisions.md) — the architecture decision record.
 - [MCP](docs/mcp.md) — tool contracts, limits and client setup.
-- [Implementation plan](docs/implementation-plan.md) — phased plan and per-phase exit criteria.
+- [Implementation plan](docs/implementation-plan.md) — build plan and exit criteria.
 - [Evaluation](docs/evaluation.md) — how the seven proposal criteria are measured.
 - [Demo script](docs/demo-script.md) — a step-by-step walkthrough of every feature.
 
