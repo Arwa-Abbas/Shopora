@@ -207,3 +207,15 @@ chat is the stricter path, where the token never leaves the server (ADR-022). Th
 resolves the user from `SHOPORA_MCP_TOKEN` on every call, so an expired token stops working;
 without one, the account tools refuse and the catalog tools still work.
 
+## ADR-030 — Self-correcting search with a bounded, disclosed retry loop
+**Status:** accepted. After every catalog search a deterministic Search Critic checks the
+result count (fewer than 3 is poor). If retries remain (at most 3) it loosens the search one step
+and sends the run back to the Catalog agent: first it drops the leading word of the query (usually
+a modifier), then it lowers a minimum rating toward 3.0. Price limits and the store are never
+relaxed, because the shopper set them as hard limits. The loop stops when a looser search finds
+nothing more, or the catalog is down. The request itself (`search_query`, `constraints`) is left
+untouched; the loosened version lives in `search_override`, and every loosening is listed in
+`search_relaxations` and stated in the reply, so a looser match is never presented as exact. Each
+attempt appears in the trace as a critique, a decision and the next search. No LLM is involved,
+so the loop is reproducible and testable (`backend/tests/test_search_critic.py`).
+

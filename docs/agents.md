@@ -27,6 +27,7 @@ and where prompts and skills live. Keep it in sync with `agentic/` as code is wr
 | **Budget** | candidate prices + currency + budget → eligibility flags, gaps | deterministic calculator; historical-price caveats | `budget-optimization` |
 | **Review Intelligence** | candidate IDs → themes, cautions, count/quality | `get_product_reviews`, `get_rating_summary`; no invented reviews | `review-analysis` |
 | **Recommendation** | candidates + preferences + scores → top-k ranking + explanations | deterministic scoring; hard constraints win over soft scores | `personalized-recommendation` |
+| **Search Critic** | catalog results → enough, or a looser retry | deterministic; relaxes query wording and a rating floor only, never price or store; at most 3 retries; reply discloses what was loosened | — |
 | **Comparison** | selected product IDs → attribute matrix + trade-offs | catalog facts + review summaries; missing fields shown as unknown | `product-comparison` |
 | **Memory** | "I wear size M" / "forget my sizes" → stored or removed preference | deterministic rules, whitelisted keys; a request is never stored | — |
 | **Cart** | pending command → user approval → validated mutation | interrupt before write; backend authorization + idempotent service | `cart-management` |

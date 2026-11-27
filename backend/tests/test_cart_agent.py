@@ -13,7 +13,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
-from agentic.agents import cart_agent, cart_rules
+from agentic.agents import cart_agent, cart_rules, search_critic_agent
 from agentic.tools.cart_tools import CartToolError, CartTools
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.shopping import (
@@ -355,17 +355,21 @@ def test_removal_resolves_against_the_cart_not_the_search_list(cart, saver) -> N
 def test_stored_budget_fills_a_missing_limit_but_never_overrides_one(cart, saver) -> None:
     searches: list = []
     prefs = {"max_price": 50, "min_rating": 4.0}
-    run_turn(_deps(cart, searches), message="running shoes", session_id="s", preferences=prefs)
-    assert searches[-1][1] == {"max_price": 50.0, "min_rating": 4.0}
 
-    run_turn(
-        _deps(cart, searches), message="running shoes under $30", session_id="s", preferences=prefs
-    )
-    assert searches[-1][1]["max_price"] == 30.0  # the explicit request wins
-    assert searches[-1][1]["min_rating"] == 4.0
+    def first_search(message: str, **extra) -> dict:
+        """Constraints of the first catalog call of a turn (retries are covered elsewhere)."""
+        start = len(searches)
+        run_turn(_deps(cart, searches), message=message, session_id="s", **extra)
+        return searches[start][1]
 
-    run_turn(_deps(cart, searches), message="running shoes", session_id="s")
-    assert searches[-1][1] == {}  # no memory, no invented limits
+    assert first_search("running shoes", preferences=prefs) == {
+        "max_price": 50.0,
+        "min_rating": 4.0,
+    }
+    explicit = first_search("running shoes under $30", preferences=prefs)
+    assert explicit["max_price"] == 30.0  # the explicit request wins
+    assert explicit["min_rating"] == 4.0
+    assert first_search("running shoes") == {}  # no memory, no invented limits
 
 
 def test_a_bare_selection_answers_the_which_one_question() -> None:
@@ -380,3 +384,9 @@ def test_a_bare_selection_answers_the_which_one_question() -> None:
     assert cart_rules.answer_to_clarification(asked, "show my cart") is None
     chatty = [*asked[:1], {"role": "assistant", "content": "Here are some shoes."}]
     assert cart_rules.answer_to_clarification(chatty, "first one") is None
+
+
+@pytest.fixture(autouse=True)
+def _single_attempt_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about routing, not the retry loop (see test_search_critic.py)."""
+    monkeypatch.setattr(search_critic_agent, "MIN_RESULTS", 1)

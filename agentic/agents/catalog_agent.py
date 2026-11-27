@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agentic.agents.search_critic_agent import effective_search
 from agentic.observability.trace import NodeTrace
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.state import ShoppingState
@@ -21,8 +22,7 @@ AGENT = "CatalogAgent"
 def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     """Catalog node: query + constraints -> grounded candidates."""
     run_id = state.get("run_id", "")
-    query = state.get("search_query", "") or state.get("message", "")
-    constraints = dict(state.get("constraints", {}) or {})
+    query, constraints = effective_search(state)
     trace = NodeTrace(run_id=run_id, node=NODE, agent=AGENT)
 
     trace.add(

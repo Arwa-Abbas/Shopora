@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from agentic.agents import search_critic_agent
 from agentic.models.base import LLMError, LLMResult
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.shopping import run_turn
@@ -246,3 +247,9 @@ def test_unusable_llm_output_never_passes_silently(payload) -> None:
     assert set(state["degraded"]) & {"router_llm_fallback", "router_llm_repaired"}
     assert state["route"] in ("search", "clarify")
     assert state["reply"]
+
+
+@pytest.fixture(autouse=True)
+def _single_attempt_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about routing, not the retry loop (see test_search_critic.py)."""
+    monkeypatch.setattr(search_critic_agent, "MIN_RESULTS", 1)

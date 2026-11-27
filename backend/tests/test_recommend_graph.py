@@ -7,7 +7,7 @@ ranked order survives to the end of the turn.
 
 import pytest
 
-from agentic.agents import intent_rules
+from agentic.agents import intent_rules, search_critic_agent
 from agentic.prompts.loader import PromptLoadError, PromptSpec, load_all
 from agentic.tools.names import TOOL_NAMES
 from agentic.tools.registry import AgentDeps
@@ -286,3 +286,9 @@ def test_recommendation_and_review_prompts_are_versioned() -> None:
     assert {"recommendation", "review_summary"} <= set(prompts)
     assert prompts["recommendation"].version
     assert prompts["router"].version == "1.5.0"
+
+
+@pytest.fixture(autouse=True)
+def _single_attempt_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are about routing, not the retry loop (see test_search_critic.py)."""
+    monkeypatch.setattr(search_critic_agent, "MIN_RESULTS", 1)

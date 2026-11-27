@@ -1,7 +1,8 @@
 """The shopping workflow.
 
     START -> router -> (conditional)
-                        |-> catalog -> (conditional)
+                        |-> catalog -> search_critic -> (conditional)
+                        |               |-> catalog (retry, looser search, at most 3 times)
                         |               |-> budget --\\
                         |               |              >-> recommendation -> response -> END
                         |               |-> review ---/
@@ -55,6 +56,7 @@ from agentic.agents import (
     response_agent,
     review_agent,
     router_agent,
+    search_critic_agent,
     web_agent,
 )
 from agentic.observability.trace import make_event
@@ -76,6 +78,7 @@ RECOMMENDATION_NODE = "recommendation"
 RESPONSE_NODE = "response"
 REVIEW_NODE = "review"
 ROUTER_NODE = "router"
+CRITIC_NODE = search_critic_agent.NODE
 WEB_NODE = web_agent.NODE
 
 
@@ -105,6 +108,13 @@ def select_after_web(state: ShoppingState) -> str:
     return BUDGET_NODE if state.get("candidates") else RESPONSE_NODE
 
 
+def select_after_critic(state: ShoppingState) -> list[str] | str:
+    """Conditional edge: search again when the critic asked for it, else carry on."""
+    if state.get("search_retry"):
+        return CATALOG_NODE
+    return select_after_catalog(state)
+
+
 def select_after_catalog(state: ShoppingState) -> list[str] | str:
     """Conditional edge: fan out to the analysis agents only when ranking.
 
@@ -122,6 +132,7 @@ def build_shopping_graph(deps: AgentDeps, *, checkpointer: Any | None = None):
 
     builder.add_node(ROUTER_NODE, lambda state: router_agent.run(state, deps))
     builder.add_node(CATALOG_NODE, lambda state: catalog_agent.run(state, deps))
+    builder.add_node(CRITIC_NODE, lambda state: search_critic_agent.run(state))
     builder.add_node(BUDGET_NODE, lambda state: budget_agent.run(state, deps))
     builder.add_node(REVIEW_NODE, lambda state: review_agent.run(state, deps))
     builder.add_node(RECOMMENDATION_NODE, lambda state: recommendation_agent.run(state, deps))
@@ -153,10 +164,12 @@ def build_shopping_graph(deps: AgentDeps, *, checkpointer: Any | None = None):
         {CART_APPROVAL_NODE: CART_APPROVAL_NODE, RESPONSE_NODE: RESPONSE_NODE},
     )
     builder.add_edge(CART_APPROVAL_NODE, RESPONSE_NODE)
+    builder.add_edge(CATALOG_NODE, CRITIC_NODE)
     builder.add_conditional_edges(
-        CATALOG_NODE,
-        select_after_catalog,
+        CRITIC_NODE,
+        select_after_critic,
         {
+            CATALOG_NODE: CATALOG_NODE,
             BUDGET_NODE: BUDGET_NODE,
             REVIEW_NODE: REVIEW_NODE,
             RESPONSE_NODE: RESPONSE_NODE,

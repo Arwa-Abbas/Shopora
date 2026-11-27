@@ -75,6 +75,13 @@ class ShoppingState(TypedDict, total=False):
     candidates: list[dict[str, Any]]
     candidate_total: int
 
+    # Search critic: whether to search again, how many retries were used, and what was loosened
+    search_retry: bool
+    search_attempts: int
+    search_relaxations: list[str]
+    search_override: dict[str, Any]
+    search_last_found: int
+
     # Quick-reply buttons offered with a reply: [{"label": ..., "message": ...}]
     choices: list[dict[str, str]]
 

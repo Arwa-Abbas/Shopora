@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 from agentic.agents.cart_agent import cart_reply
+from agentic.agents.search_critic_agent import effective_search, relaxation_note
 from agentic.models.base import LLMError
 from agentic.observability.trace import NodeTrace
 from agentic.prompts.loader import load_prompt
@@ -62,8 +63,8 @@ def _fact_sheet(state: ShoppingState) -> str:
     candidates = state.get("candidates", []) or []
     facts = {
         "user_message": state.get("message", ""),
-        "search_query": state.get("search_query", ""),
-        "constraints": state.get("constraints", {}),
+        "search_query": effective_search(state)[0],
+        "constraints": effective_search(state)[1],
         "total_matches": state.get("candidate_total", 0),
         "products": [
             {
@@ -88,7 +89,7 @@ def _clip(title: Any, limit: int = 90) -> str:
 def _template_search_reply(state: ShoppingState) -> str:
     candidates = state.get("candidates", []) or []
     constraints = state.get("constraints", {}) or {}
-    query = state.get("search_query") or "your request"
+    query = effective_search(state)[0] or "your request"
 
     if not candidates:
         relaxable = []
@@ -260,6 +261,11 @@ def _deterministic_reply(state: ShoppingState) -> str:
     return CLARIFY_REPLY
 
 
+def _with_relaxation_note(state: ShoppingState, reply: str) -> str:
+    note = relaxation_note(state)
+    return f"{note}\n\n{reply}" if note else reply
+
+
 def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     """Response node: state + evidence -> natural-language reply."""
     run_id = state.get("run_id", "")
@@ -273,7 +279,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         # Ownership: the Recommendation agent owns this narrative because it
         # owns the score components behind it. Nothing further to generate.
         return {
-            "reply": reply,
+            "reply": _with_relaxation_note(state, reply),
             "trace": trace.finish(message="passed through the grounded recommendation explanation"),
             "degraded": [],
         }
@@ -306,6 +312,8 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
                 data={"fallback": "deterministic template"},
             )
 
+    if route == "search":
+        reply = _with_relaxation_note(state, reply)
     return {
         "reply": reply,
         "trace": trace.finish(message=f"replied for route {route}"),
