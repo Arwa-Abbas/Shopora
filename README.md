@@ -11,7 +11,7 @@ Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain 
 | --- | --- | --- |
 | Dashboard | Live agent chat with ranked recommendation cards, score breakdowns, review summaries and budget breakdown, **side-by-side product comparison in chat**, live web result cards with store links, approval card for cart changes, data-backed Discover catalog, Cart, Saved, Memory and Missions pages, per-account chat history, real-time agent trace panel, light/dark mode | Responsive and accessibility pass |
 | API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat`, sign-in, memory, the approval-gated cart, saved items, missions, interactive API docs | SSE trace stream |
-| Agents | Router, Catalog, Product Discovery (live web), Budget, Review, Recommendation, Comparison, a Search Critic that retries poor searches with a looser query, Cart (human approval via LangGraph interrupt/resume) and Response on LangGraph with conditional routing and a parallel analysis fan-out; Gemini or a deterministic provider; memory saved from chat ("I wear size M"); a memory layer (short-term chat context, long-term saved preferences) shared by all agents; per-run trace events | Visual Search (optional) |
+| Agents | Router, Catalog, Product Discovery (live web), Budget, Review, Recommendation, Comparison, a Search Critic that retries poor searches with a looser query, Cart (human approval via LangGraph interrupt/resume) and Response on LangGraph with conditional routing and a parallel analysis fan-out; Gemini or a deterministic provider; memory saved from chat ("I wear size M"); a memory layer (short-term chat context, long-term saved preferences) shared by all agents; per-run trace events | — |
 | MCP | Catalog tools plus user-scoped preference and cart tools; the Catalog and Review agents call the MCP tool layer | |
 | Evaluation | One command measures all seven criteria from the proposal (`docs/evaluation.md`) | Run on the full catalog |
 | Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index, pgvector retrieval and evaluation tools | Full-catalog embedding coverage |
@@ -398,24 +398,6 @@ npm run build
 ```
 
 ---
-
-## Status
-
-Checked items describe code in this repository and verification on the local PostgreSQL 17
-setup. Dataset import and pgvector activation must be repeated on each developer's machine.
-
-- [x] **Foundation:** FastAPI, Next.js dashboard, local PostgreSQL, Alembic, seed, LangGraph readiness workflow.
-- [x] **Catalog foundation:** relational schema, streaming importer, checkpoints, upserts, quality reporting, demo seed.
-- [x] **Catalog search:** filters, PostgreSQL full-text search, REST endpoints, data-backed Discover page.
-- [x] **Retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
-- [x] **Baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
-- [x] **Recommendations:** deterministic budget eligibility and value signals, composite review-quality scoring that separates products sharing a star rating, and hard-constraint-first top-k ranking with explainable score components, fanned out in parallel behind a dedicated `recommend` route.
-- [x] **MCP:** an MCP server (`backend/mcp/`) with five bounded read-only catalog tools backed by the same service layer as REST, plus user-scoped preference and approval-gated cart tools. The Catalog and Review agents call this tool layer.
-- [x] **Personal workflows:** account sign-up and sign-in (plus two demo accounts), explicit memory (also saved from chat), the approval-gated cart with a human-in-the-loop Cart agent, saved items, missions, and the matching dashboard pages.
-- [x] **Product Discovery (live web):** the shopper chooses catalog or live web; web results go through the Budget and Recommendation agents.
-- [~] **Product polish:** comparison in chat is done. SSE traces and a responsive/accessibility pass remain.
-- [~] **Evaluation and release:** the evaluation harness is built; run it on the full catalog. Docker packaging is out of scope.
-- [ ] **Visual search (optional, not started).**
 
 ## Accounts, memory and the approval-gated cart
 
