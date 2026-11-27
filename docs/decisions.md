@@ -219,3 +219,11 @@ untouched; the loosened version lives in `search_override`, and every loosening 
 attempt appears in the trace as a critique, a decision and the next search. No LLM is involved,
 so the loop is reproducible and testable (`backend/tests/test_search_critic.py`).
 
+## ADR-031 — Memory is a layer, not an agent
+**Status:** accepted. Memory does not decide or plan, so it is not listed with the agents. Short-term
+memory is the conversation context; long-term memory is the preferences table. Both are state that
+every agent reads (`state["preferences"]`, the history and the last-shown products). The code lives in
+`agentic/memory/`: `extract` (rule-based detection of preference statements), `store` (read, write
+and forget) and `update` (the `memory_update` workflow step that applies them). The route is still
+called `remember`, and the trace shows the step as `MemoryLayer`.
+

@@ -59,7 +59,7 @@ EXPECTED_NODES: dict[str, dict[str, set[str]]] = {
         "required": {"router", "web_discovery", "response"},
         "optional": {"budget", "recommendation"},
     },
-    "remember": {"required": {"router", "memory", "response"}, "optional": set()},
+    "remember": {"required": {"router", "memory_update", "response"}, "optional": set()},
     "smalltalk": {"required": {"router", "response"}, "optional": set()},
     "clarify": {"required": {"router", "response"}, "optional": set()},
     "ask_source": {"required": {"router", "response"}, "optional": set()},

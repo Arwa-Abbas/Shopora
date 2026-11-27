@@ -40,7 +40,7 @@ Two dashed truths hold everywhere:
 | `backend/app/api/` | Request validation, auth, response shapes, streaming endpoints | Ranking/prompt logic, bulk ingestion |
 | `backend/app/services/` | Transactional business ops, search filters, cart, persistence | LLM planning or LangGraph state |
 | `backend/mcp/` (Phase 7) | MCP tool exposure, typed validation, identity forwarding | Duplicate product/cart business logic |
-| `agentic/` | Agent prompts, skills, tool adapters, workflow graph, memory policy | Direct frontend components or raw SQL from the LLM |
+| `agentic/` | Agent prompts, skills, tool adapters, workflow graph, memory layer (short- and long-term) | Direct frontend components or raw SQL from the LLM |
 | `backend/pipelines/` | Repeatable ingestion, cleaning, joining, embeddings, indexes | User conversation handling |
 | `evaluation/` (Phase 10) | Offline metrics, agent tests, reproducible reports | Production writes to user carts |
 

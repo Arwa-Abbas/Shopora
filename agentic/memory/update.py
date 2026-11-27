@@ -11,14 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from agentic.agents import memory_rules
+from agentic.memory import extract as memory_rules
+from agentic.memory.store import MemoryToolError
 from agentic.observability.trace import NodeTrace
-from agentic.tools.memory_tools import MemoryToolError
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.state import ShoppingState
 
-NODE = "memory"
-AGENT = "MemoryAgent"
+NODE = "memory_update"
+AGENT = "MemoryLayer"
 
 
 def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:

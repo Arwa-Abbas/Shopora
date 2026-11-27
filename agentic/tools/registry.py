@@ -15,11 +15,11 @@ from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
+from agentic.memory.store import MemoryTools, bind_memory_tools
 from agentic.models.base import LLMProvider
 from agentic.tools import mcp_bridge
 from agentic.tools.cart_tools import CartTools, bind_cart_tools
 from agentic.tools.catalog_tools import search_catalog as _search_catalog
-from agentic.tools.memory_tools import MemoryTools, bind_memory_tools
 from agentic.tools.names import TOOL_NAMES as _TOOL_NAMES
 from agentic.tools.review_tools import get_product_reviews as _get_product_reviews
 from agentic.tools.web_tools import WebSearch

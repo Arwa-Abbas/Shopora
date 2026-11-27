@@ -29,7 +29,6 @@ and where prompts and skills live. Keep it in sync with `agentic/` as code is wr
 | **Recommendation** | candidates + preferences + scores → top-k ranking + explanations | deterministic scoring; hard constraints win over soft scores | `personalized-recommendation` |
 | **Search Critic** | catalog results → enough, or a looser retry | deterministic; relaxes query wording and a rating floor only, never price or store; at most 3 retries; reply discloses what was loosened | — |
 | **Comparison** | selected product IDs → attribute matrix + trade-offs | catalog facts + review summaries; missing fields shown as unknown | `product-comparison` |
-| **Memory** | "I wear size M" / "forget my sizes" → stored or removed preference | deterministic rules, whitelisted keys; a request is never stored | — |
 | **Cart** | pending command → user approval → validated mutation | interrupt before write; backend authorization + idempotent service | `cart-management` |
 | **Response** | state + evidence → structured UI payload + natural-language answer | no unsupported claims or claims of live prices | — |
 | **Visual Search** (last, optional) | uploaded photo → image embeddings → similar candidates | depends on image availability/quality; after all core phases | — |
@@ -177,7 +176,7 @@ router ─ search ───────► catalog ─► response              
        │                          └► review ─┴► recommendation ─► response
        ├ web ───────────► web_discovery ─► budget ─► recommendation ─► response
        ├ compare ───────► compare ─► response
-       ├ remember ──────► memory ─► response
+       ├ remember ──────► memory_update ─► response
        ├ cart ──────────► cart_prepare ─► cart_approval [interrupt] ─► response
        └ smalltalk / clarify ───────────► response
 ```
@@ -192,9 +191,12 @@ join at Recommendation. On the web route the Review agent is replaced by the sni
 - **Compare** (`compare_agent.py`): subjects are the products shown last turn (by position, "all",
   "these") or names in the message. It reads reviews with the same analysis the Review agent
   uses and returns rows, winners and notes (ADR-025).
-- **Memory** (`memory_agent.py`, `memory_rules.py`): stores or forgets whitelisted preferences
-  and tells the shopper what it saved. Stored budget and rating defaults feed the Router on later
-  turns; an explicit limit always wins.
+- **Memory is a layer, not an agent** (`agentic/memory/`). Short-term memory is the conversation
+  (recent messages and the products last shown). Long-term memory is the saved preferences:
+  `store.py` reads and writes them, `extract.py` finds "I wear size M" / "forget my size" with
+  fixed rules, and `update.py` is the graph step (`memory_update`) that applies what was found
+  and tells the shopper what it saved. Stored budget and rating defaults feed the Router on
+  later turns; an explicit limit always wins.
 - **Discovery** (`web_agent.py`): the shopper picks catalog or live web. Results become
   catalog-shaped candidates (`web:<hash>`), so Budget and Ranking apply unchanged.
 - **Tools:** the Catalog and Review agents use the MCP tool layer (ADR-026); the trace records

@@ -51,7 +51,6 @@ from agentic.agents import (
     cart_agent,
     catalog_agent,
     compare_agent,
-    memory_agent,
     recommendation_agent,
     response_agent,
     review_agent,
@@ -59,6 +58,7 @@ from agentic.agents import (
     search_critic_agent,
     web_agent,
 )
+from agentic.memory import update as memory_update
 from agentic.observability.trace import make_event
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.state import (
@@ -73,7 +73,7 @@ CART_APPROVAL_NODE = cart_agent.APPROVE_NODE
 CART_PREPARE_NODE = cart_agent.PREPARE_NODE
 CATALOG_NODE = "catalog"
 COMPARE_NODE = compare_agent.NODE
-MEMORY_NODE = memory_agent.NODE
+MEMORY_NODE = memory_update.NODE
 RECOMMENDATION_NODE = "recommendation"
 RESPONSE_NODE = "response"
 REVIEW_NODE = "review"
@@ -136,7 +136,7 @@ def build_shopping_graph(deps: AgentDeps, *, checkpointer: Any | None = None):
     builder.add_node(BUDGET_NODE, lambda state: budget_agent.run(state, deps))
     builder.add_node(REVIEW_NODE, lambda state: review_agent.run(state, deps))
     builder.add_node(RECOMMENDATION_NODE, lambda state: recommendation_agent.run(state, deps))
-    builder.add_node(MEMORY_NODE, lambda state: memory_agent.run(state, deps))
+    builder.add_node(MEMORY_NODE, lambda state: memory_update.run(state, deps))
     builder.add_node(COMPARE_NODE, lambda state: compare_agent.run(state, deps))
     builder.add_node(WEB_NODE, lambda state: web_agent.run(state, deps))
     builder.add_node(CART_PREPARE_NODE, lambda state: cart_agent.prepare(state, deps))

@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from agentic.agents import cart_rules, memory_rules
+from agentic.agents import cart_rules
 from agentic.agents.intent_rules import (
     RuleDecision,
     classify_with_history,
@@ -23,6 +23,7 @@ from agentic.agents.intent_rules import (
     mentions_web_source,
     strip_source_terms,
 )
+from agentic.memory import extract as memory_rules
 from agentic.models.base import LLMError
 from agentic.observability.trace import NodeTrace
 from agentic.prompts.loader import load_prompt

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from agentic.agents import memory_rules
-from agentic.tools.memory_tools import MemoryTools
+from agentic.memory import MemoryTools
+from agentic.memory import extract as memory_rules
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.shopping import run_turn
 
@@ -89,7 +89,7 @@ def test_size_statement_is_saved_without_a_catalog_search() -> None:
     assert searches == []
     assert memory.rows["u1"]["sizes"] == ["M"]
     assert "size: M" in state["reply"]
-    assert {e["node"] for e in state["trace"]} >= {"router", "memory", "response"}
+    assert {e["node"] for e in state["trace"]} >= {"router", "memory_update", "response"}
 
 
 def test_sizes_accumulate_and_forget_removes_them() -> None:
