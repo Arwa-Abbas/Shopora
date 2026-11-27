@@ -232,9 +232,7 @@ def test_review_quality_decides_the_order_of_equally_rated_products() -> None:
 
 
 def test_hard_budget_constraint_removes_candidates_before_ranking() -> None:
-    state = run_turn(
-        _deps()[0], message="recommend running shoes under $20", session_id="s1"
-    )
+    state = run_turn(_deps()[0], message="recommend running shoes under $20", session_id="s1")
     assert state["constraints"]["max_price"] == 20.0
     assert state["ranked_candidates"] == []
     excluded = state["recommendations"]["excluded"]
@@ -250,17 +248,13 @@ def test_pipeline_survives_a_review_tool_failure() -> None:
     def boom(asin, limit):
         raise RuntimeError("reviews offline")
 
-    deps = AgentDeps(
-        search_catalog=lambda *_: (list(CANDIDATES), 2), get_reviews=boom
-    )
+    deps = AgentDeps(search_catalog=lambda *_: (list(CANDIDATES), 2), get_reviews=boom)
     state = run_turn(deps, message="which running shoes should i buy", session_id="s1")
 
     # Ranking still happens, review quality scores neutrally, and we say so.
     assert state["ranked_candidates"]
     assert state["degraded"]
-    assert all(
-        "no_review_evidence" in item["labels"] for item in state["ranked_candidates"]
-    )
+    assert all("no_review_evidence" in item["labels"] for item in state["ranked_candidates"])
 
 
 # -- prompt/tool contract ----------------------------------------------------
@@ -291,4 +285,4 @@ def test_recommendation_and_review_prompts_are_versioned() -> None:
     prompts = load_all()
     assert {"recommendation", "review_summary"} <= set(prompts)
     assert prompts["recommendation"].version
-    assert prompts["router"].version == "1.2.0"
+    assert prompts["router"].version == "1.5.0"

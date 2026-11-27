@@ -14,12 +14,20 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from agentic.agents.intent_rules import RuleDecision, classify_with_history
+from agentic.agents import cart_rules, memory_rules
+from agentic.agents.intent_rules import (
+    RuleDecision,
+    classify_with_history,
+    is_follow_up,
+    mentions_catalog_source,
+    mentions_web_source,
+    strip_source_terms,
+)
 from agentic.models.base import LLMError
 from agentic.observability.trace import NodeTrace
 from agentic.prompts.loader import load_prompt
 from agentic.tools.registry import AgentDeps
-from agentic.workflows.state import ROUTES, ShoppingState
+from agentic.workflows.state import CATALOG_ROUTES, ROUTES, ShoppingState
 
 NODE = "router"
 AGENT = "RouterAgent"
@@ -67,9 +75,7 @@ ROUTER_SCHEMA: dict[str, Any] = {
 }
 
 
-def _sanity_check(
-    decision: RouterDecision, fallback: RuleDecision
-) -> tuple[RouterDecision, bool]:
+def _sanity_check(decision: RouterDecision, fallback: RuleDecision) -> tuple[RouterDecision, bool]:
     """Reject model output that is structurally valid but unusable.
 
     Returns the decision and whether it had to be repaired from the
@@ -79,7 +85,7 @@ def _sanity_check(
     if decision.route not in ROUTES:
         raise ValueError(f"unknown route {decision.route!r}")
     repaired = False
-    if decision.route == "search" and not decision.search_query.strip():
+    if decision.route in {"search", "web"} and not decision.search_query.strip():
         # A search with no query is useless; borrow the deterministic query.
         if not fallback.search_query.strip():
             raise ValueError("search route without a query")
@@ -157,23 +163,82 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
                 data={"fallback": "deterministic rules"},
             )
 
+    # A plain statement of a preference ("I wear size M") is for the Memory agent, not a
+    # search. Rules decide this even when the model says otherwise: storing something about a
+    # person must never depend on a guess, and a request is never mistaken for a statement.
+    if decision.route in {"clarify", "smalltalk", "search", "recommend", "remember"}:
+        if memory_rules.extract(message):
+            if decision.route != "remember":
+                decision = decision.model_copy(
+                    update={"route": "remember", "rationale": "states a preference"}
+                )
+                source = "memory_rules"
+        elif decision.route == "remember":
+            decision = decision.model_copy(update={"route": "clarify"})
+
+    # A bare "first one" answering the cart agent's own question belongs to the cart, whatever
+    # the classifier made of three words with no product in them.
+    if decision.route != "cart" and cart_rules.answer_to_clarification(history, message):
+        decision = decision.model_copy(
+            update={"route": "cart", "rationale": "answer to a cart question"}
+        )
+        source = "cart_followup"
+
+    # Where to look: a plain product search can be answered from the catalog or the live web,
+    # and the shopper decides. A choice already made (in the message, or by the previous turn
+    # of this conversation) is not asked again.
+    choices: list[dict[str, str]] = []
+    if decision.route == "search" and deps.search_web is not None:
+        previous = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
+        previous_route = (previous or {}).get("route")
+        if mentions_web_source(message):
+            decision = decision.model_copy(update={"route": "web"})
+        elif mentions_catalog_source(message):
+            pass
+        elif is_follow_up(message) and previous_route in {"search", "web", "recommend"}:
+            if previous_route == "web":
+                decision = decision.model_copy(update={"route": "web"})
+        else:
+            base = strip_source_terms(message).strip()
+            choices = [
+                {"label": "Search Amazon dataset catalog", "message": f"{base} from the catalog"},
+                {"label": "Search live web stores", "message": f"{base} on the web"},
+            ]
+            decision = decision.model_copy(
+                update={"route": "ask_source", "rationale": "asking where to search"}
+            )
+            source = "ask_source"
+
     constraints = decision.constraints.to_dict()
     # Dataset main_category values are broad (typically "AMAZON FASHION").
     # Model-generated product labels such as "running shoes" are search terms,
     # not exact database category values, so never apply them as a hard filter.
     constraints.pop("category", None)
+
+    # Memory: a stored budget or rating floor fills in only what the user did not say this
+    # turn, and only for routes that search. An explicit request always wins.
+    preferences = state.get("preferences") or {}
+    applied: dict[str, Any] = {}
+    if decision.route in CATALOG_ROUTES:
+        for key in ("max_price", "min_rating"):
+            stored = preferences.get(key)
+            if key not in constraints and isinstance(stored, int | float):
+                constraints[key] = float(stored)
+                applied[key] = float(stored)
     trace.add(
         "router_decision",
         data={
             "route": decision.route,
             "source": source,
             "constraints": constraints,
+            "preferences_applied": applied,
             "search_query": decision.search_query,
         },
     )
 
     return {
         "route": decision.route,
+        "choices": choices,
         "search_query": decision.search_query,
         "constraints": constraints,
         "router_rationale": decision.rationale,

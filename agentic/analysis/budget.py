@@ -108,9 +108,7 @@ class BudgetAssessment:
             "most_expensive_price": self.most_expensive_price,
             "median_price": self.median_price,
             "price_basis": "historical dataset price, not a live offer",
-            "candidates": {
-                asin: entry.to_dict() for asin, entry in self.candidates.items()
-            },
+            "candidates": {asin: entry.to_dict() for asin, entry in self.candidates.items()},
             "notes": list(self.notes),
         }
 

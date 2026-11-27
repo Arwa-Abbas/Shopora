@@ -68,7 +68,11 @@ def get_product_reviews(
     bounded = max(1, min(int(limit), MAX_REVIEWS))
     chosen = sort if sort in ("helpful", "recent", "rating") else "helpful"
     reviews, total = list_reviews(
-        db, parent_asin, page=1, page_size=bounded, sort=chosen  # type: ignore[arg-type]
+        db,
+        parent_asin,
+        page=1,
+        page_size=bounded,
+        sort=chosen,  # type: ignore[arg-type]
     )
     return [to_review(review) for review in reviews], int(total)
 

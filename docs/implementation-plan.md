@@ -104,26 +104,113 @@ lower-rated product with strong, helpful, verified reviews outranks a higher-rat
 thin unverified sample. `search` triggers no review reads and no ranking; `recommend` runs the
 full fan-out under one `run_id` with both parallel branches present in the trace.
 
-Deliberate deviation from the proposal's agent list: the Product Discovery agent (live external
-sources) and the Cart agent are not part of this phase. Discovery needs an authorized external
-provider and Cart requires the approval gate specified for Phase 8; both are tracked there
-rather than stubbed here.
+The proposal's Product Discovery and Cart agents were not part of this phase. Both are now built
+(Phase 6b and Phase 8 below).
 
-## Phase 7 - MCP
+## Phase 7 - MCP (implemented)
 
-Expose bounded tools through an MCP server that delegates to the same backend service layer used by REST.
+- [x] `backend/mcp/` package: `tools.py` (validated, bounded operations over the shared service
+      layer) and `server.py` (FastMCP server, stdio or local streamable HTTP).
+- [x] Five read-only tools: `search_products`, `get_product_details`, `get_product_reviews`,
+      `semantic_search_products`, `get_catalog_filters`, all annotated `readOnlyHint`.
+- [x] Model-supplied arguments treated as untrusted: pattern-checked identifiers, length-capped
+      text, range-checked filters, hard ceilings on page size, review count and text length.
+- [x] Prices always labelled historical; review text returned with an explicit untrusted-content
+      note; a missing vector index or embedding model yields a clear tool error, not a crash.
+- [x] One short-lived database session per tool call; nothing is held between calls.
+- [x] Protocol-level tests drive a real MCP client against the server in memory.
+- [x] `mcp==1.12.0` pinned in `pyproject.toml`; setup documented in `docs/mcp.md`.
 
-## Phase 8 - missions, memory and approval-gated cart
+Exit proof: 177 tests pass (23 new) and ruff is clean. A stdio client launched as a subprocess
+initialises the server and lists all five tools with their schemas. Out-of-contract arguments
+(oversized pages, inverted price ranges, malformed identifiers, SQL-shaped input) are rejected
+before any query runs.
 
-Persist explicit preferences, sessions and missions. Add LangGraph interrupt/resume and server-enforced prepare/confirm cart mutations.
+The preference and cart tools needed user identity and the approval gate, so they shipped
+with Phase 8 (`docs/mcp.md`). Tool calls against a real PostgreSQL through an MCP client are
+covered by the integration tests and by the evaluation harness.
 
-## Phase 9 - comparison, traces and polish
+## Phase 8 - memory, cart, missions and the account UI (implemented)
 
-Add comparison workflows, SSE trace UI, complete data states, accessibility and responsive behavior.
+Backend (migration `20261127_0007`):
 
-## Phase 10 - evaluation and release
+- [x] Preview sign-in: demo credentials from settings, HMAC-signed expiring bearer token,
+      `GET /api/auth/me`; an invalid token is a 401, never silent anonymity (ADR-024). Two demo
+      accounts (Guest and Arwa) so per-account isolation can be shown.
+- [x] Memory: whitelisted, validated, user-visible preferences (`GET/PUT/DELETE /api/memory`),
+      loaded into every signed-in chat turn (ADR-023).
+- [x] Approval-gated cart: `cart_actions` with a single-use, expiring, user-bound token stored
+      only as a hash; no endpoint changes the cart in one call (ADR-020).
+- [x] Cart agent with LangGraph `interrupt`/`resume`; applies a change only on an explicit
+      approval (`POST /api/chat/{session_id}/approval`). Cart changes are one item at a time.
+- [x] Saved items (service, API, chat): "save the first one", "save all of them", "show my
+      saved items". Saved items are bookmarks, so they change immediately and need no approval.
+- [x] Missions (service, API, page).
+- [x] Session ownership and per-account chat history.
+- [x] Optional Gemini interpretation of cart wording, validated and with a rule fallback.
 
-Measure routing, retrieval, recommendation constraints, memory, cart safety and latency; freeze dependencies and document reproducible demos.
+Frontend:
+
+- [x] Real login, per-account chat history, approval card in chat, Cart page (photos, prices,
+      quantity steppers, order summary), Saved page, Memory page, Missions page.
+
+Later additions to this phase:
+
+- [x] **Memory from chat.** "I wear size M", "my budget is usually $80", "I hate polyester" and
+      "forget my sizes" are recognised by deterministic rules and stored through the same
+      validation as the Memory page (ADR-027).
+- [x] **MCP preference and cart tools** with user identity, and the Catalog and Review agents
+      now reach their data through the MCP tool layer (ADR-026, ADR-029).
+- [x] Message ordering fix (user message and reply no longer share a timestamp).
+
+Deliberately not built: durable checkpoints (ADR-021). A paused approval is held in server
+memory; if the API restarts while a change is waiting, it is cancelled and the shopper asks
+again.
+
+Exit proof: backend tests pass against a real PostgreSQL 17 (including a rolled-back
+integration suite for the cart, saved items, missions and MCP account tools), ruff is clean,
+and the frontend passes `tsc`, `eslint` and `next build`.
+
+## Phase 6b - Product Discovery agent, live web (implemented)
+
+The proposal's Product Discovery agent searches live external sources for additional products,
+prices and purchase links.
+
+- [x] `ddgs` metasearch (no API key) for text and image results, cleaned, de-duplicated and
+      bounded; editorial pages and non-store domains are filtered out.
+- [x] The shopper chooses: for a plain search the Router asks "catalog or live web?" and
+      answers from the chosen source. Naming a source in the message skips the question.
+- [x] Web results are mapped into the catalog candidate shape so the **Budget** and
+      **Recommendation** agents run on them unchanged: over-budget results are dropped.
+- [x] The Review agent cannot run on web results (a search result has no review text), so the
+      star rating printed in the snippet is used with the same Bayesian smoothing, and a result
+      with no rating is labelled "No rating found" rather than scored (ADR-028).
+- [x] Result cards link to the store and show rating and budget chips.
+
+Limit: snippets often omit price and rating, so some cards are labelled unknown. Reading the
+product pages themselves (for example their structured data) would fix that and is not built.
+
+## Phase 9 - comparison, traces and polish (comparison implemented)
+
+- [x] **Comparison agent**, in chat (ADR-025). "Compare the first and second", "compare these",
+      or "compare red dress vs blue dress". It builds a side-by-side card (price, rating, review
+      quality, verified purchases, what reviewers praise and complain about, store), marks the
+      best value per row, writes the trade-offs, and shows missing data as missing. There is no
+      separate Compare page.
+- [ ] SSE trace stream (the trace panel works but arrives with the reply).
+- [ ] Accessibility and responsive pass, and a sweep of empty and error states.
+
+## Phase 10 - evaluation and release (harness implemented; run it on the full database)
+
+- [x] `python -m backend.pipelines.evaluation.run` measures all seven criteria from the
+      proposal: retrieval Precision@K and Recall@K, recommendation constraint satisfaction,
+      routing accuracy (route and agents activated), MCP tool execution accuracy, memory
+      consistency, task completion (including the approval-gated cart) and response time. It
+      rolls back everything it touches. See `docs/evaluation.md`.
+- [ ] Run it on the full catalog (and once with `--llm`) and keep the generated
+      `docs/evaluation/results.md`.
+- [ ] Freeze dependencies. The demo script is `docs/demo-script.md`.
+- Docker packaging is out of scope.
 
 ## Phase 11 - optional visual search
 

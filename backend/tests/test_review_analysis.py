@@ -99,12 +99,25 @@ def test_same_star_rating_better_reviews_scores_higher() -> None:
     weak = analyze_reviews(
         parent_asin="A_WEAK",
         reviews=[
-            _review("w1", 4.0, "Runs small and the stitching came apart", helpful=0,
-                    verified=False, age_days=900),
-            _review("w2", 4.0, "Cheaply made, not as described", helpful=0,
-                    verified=False, age_days=950),
-            _review("w3", 4.0, "Poor quality fabric, too tight", helpful=0,
-                    verified=False, age_days=1000),
+            _review(
+                "w1",
+                4.0,
+                "Runs small and the stitching came apart",
+                helpful=0,
+                verified=False,
+                age_days=900,
+            ),
+            _review(
+                "w2", 4.0, "Cheaply made, not as described", helpful=0, verified=False, age_days=950
+            ),
+            _review(
+                "w3",
+                4.0,
+                "Poor quality fabric, too tight",
+                helpful=0,
+                verified=False,
+                age_days=1000,
+            ),
         ],
         total_reviews=3,
         aggregate_rating=4.0,
@@ -289,10 +302,22 @@ def test_lower_star_rating_can_outscore_a_higher_one_on_review_evidence() -> Non
     thin_high = analyze_reviews(
         parent_asin="HIGH_STARS",
         reviews=[
-            _review("h1", 5.0, "Runs small and the seams frayed", helpful=0,
-                    verified=False, age_days=1200),
-            _review("h2", 5.0, "Not as described, poor quality fabric", helpful=0,
-                    verified=False, age_days=1300),
+            _review(
+                "h1",
+                5.0,
+                "Runs small and the seams frayed",
+                helpful=0,
+                verified=False,
+                age_days=1200,
+            ),
+            _review(
+                "h2",
+                5.0,
+                "Not as described, poor quality fabric",
+                helpful=0,
+                verified=False,
+                age_days=1300,
+            ),
         ],
         total_reviews=2,
         aggregate_rating=4.9,
@@ -335,10 +360,17 @@ def test_review_quality_separates_products_at_any_rating_level(stars: float) -> 
     bad = analyze_reviews(
         parent_asin="B",
         reviews=[
-            _review("b1", stars, "Cheaply made and runs small", helpful=0,
-                    verified=False, age_days=1100),
-            _review("b2", stars, "Fell apart, not as described", helpful=0,
-                    verified=False, age_days=1150),
+            _review(
+                "b1", stars, "Cheaply made and runs small", helpful=0, verified=False, age_days=1100
+            ),
+            _review(
+                "b2",
+                stars,
+                "Fell apart, not as described",
+                helpful=0,
+                verified=False,
+                age_days=1150,
+            ),
         ],
         total_reviews=2,
         aggregate_rating=stars,

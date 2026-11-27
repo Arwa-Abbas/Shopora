@@ -125,9 +125,14 @@ The `agentic` package owns graph state and orchestration. It holds the Phase 1 b
 graph used by the readiness probe, and the shopping workflow that backs `/api/chat`:
 
 ```text
-START -> router -> (conditional) -> catalog -> response -> END
-                   \-------------------------> response -> END
+START -> router -> (conditional) -> catalog -> [budget + review] -> recommendation -> response
+                   |-> web_discovery -> budget -> recommendation -> response
+                   |-> compare | memory -> response
+                   |-> cart_prepare -> cart_approval [interrupt] -> response
+                   \-> response
 ```
+
+The full routing table is in `docs/agents.md` (see "The complete flow").
 
 - **Provider abstraction** (`agentic/models/`): agents depend on an `LLMProvider` protocol with
   two operations (`generate_text`, `generate_json`), never on a vendor SDK. `GeminiProvider`
@@ -143,7 +148,7 @@ START -> router -> (conditional) -> catalog -> response -> END
   marker is recorded — bad model output never passes silently. `agentic/agents/intent_rules.py`
   holds the pure-function fallback: keyword routing plus regex extraction of budget, rating and
   category constraints.
-- **Catalog agent**: no LLM. Calls a typed tool adapter over `backend.app.services.catalog`, so
+- **Catalog agent**: no LLM. Calls the catalog through the MCP tool layer (`backend.mcp.tools`, ADR-026), which wraps `backend.app.services.catalog`, so
   hard constraints become SQL filters the model cannot widen and results stay reproducible for
   Precision@K measurement.
 - **Response agent**: the LLM writes the narrative from a compact fact sheet of already-retrieved
@@ -165,9 +170,12 @@ Agent and workflow specifications live in `docs/agents.md`.
 
 ## MCP (Phase 7)
 
-A backend-hosted MCP server exposes bounded, read-mostly tools (`search_products`,
-`get_product_details`, `get_product_reviews`, `semantic_search_products`,
-`get_user_preferences`) plus guarded `prepare_cart_action` / `commit_cart_action` writes. The
+A backend-hosted MCP server (`backend/mcp/`, implemented in Phase 7) exposes bounded, read-only
+catalog tools (`search_products`, `get_product_details`, `get_product_reviews`,
+`semantic_search_products`, `get_catalog_filters`) plus user-scoped `get_user_preferences`,
+`set_user_preference`, `view_cart`, `prepare_cart_action`, `commit_cart_action` and
+`cancel_cart_action` (identity from `SHOPORA_MCP_TOKEN`); see `docs/mcp.md`. The Catalog and
+Review agents call this tool layer in process (ADR-026). The
 MCP server calls the **same** service methods as the REST routes so business rules are not
 duplicated, and it treats all model-generated text as untrusted input.
 

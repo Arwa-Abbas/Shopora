@@ -1,2 +1,6 @@
-import { PlaceholderPage } from "@/components/placeholder-page";
-export default function Page() { return <PlaceholderPage title="Compare candidates" phase={9} description="Inspect normalized attributes, review evidence, missing data and product trade-offs." />; }
+import { redirect } from "next/navigation";
+
+/** Comparison happens inside the chat now ("compare the first and second"). */
+export default function Page() {
+  redirect("/chat");
+}

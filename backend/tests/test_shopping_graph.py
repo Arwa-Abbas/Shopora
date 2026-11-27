@@ -104,7 +104,9 @@ def test_cart_route_skips_the_catalog_entirely() -> None:
     assert state["route"] == "cart"
     assert search.calls == []  # type: ignore[attr-defined]
     assert not state.get("candidates")
-    assert "confirmation" in state["reply"].lower()
+    # Anonymous sessions have no cart, so the agent says so rather than pretending.
+    assert "sign in" in state["reply"].lower()
+    assert not state.get("pending_approval")
 
 
 def test_clarify_route_asks_instead_of_searching() -> None:
@@ -225,9 +227,12 @@ def test_provider_failure_falls_back_to_deterministic_routing() -> None:
     [
         {"route": "teleport", "search_query": "x", "rationale": ""},
         {"route": "search", "search_query": "", "rationale": ""},
-        {"route": "search", "search_query": "a", "constraints": {"min_price": 90,
-                                                                 "max_price": 10},
-         "rationale": ""},
+        {
+            "route": "search",
+            "search_query": "a",
+            "constraints": {"min_price": 90, "max_price": 10},
+            "rationale": "",
+        },
     ],
 )
 def test_unusable_llm_output_never_passes_silently(payload) -> None:

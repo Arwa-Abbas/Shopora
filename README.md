@@ -9,9 +9,11 @@ Next.js dashboard with a FastAPI service, PostgreSQL, and LangGraph + Langchain 
 
 | Area | Available now | Planned |
 | --- | --- | --- |
-| Dashboard | Live agent chat wired to the backend, ranked recommendation cards with score breakdowns, review summaries and budget breakdown, data-backed Discover catalog, product/review details, real-time agent trace panel, collapsible navigation, Settings, light/dark mode | Missions, comparisons, saved items, cart UI |
-| API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat` with ranked recommendations, budget flags and review evidence, interactive API docs | Missions, cart, SSE trace stream |
-| Agents | Router / Catalog / Budget / Review / Recommendation / Response on LangGraph with conditional routing and a parallel analysis fan-out, a provider abstraction (Gemini or deterministic), typed catalog and review tools, structured outputs, and per-run trace events | Product discovery (live external prices), comparison and cart agents; memory; MCP |
+| Dashboard | Live agent chat with ranked recommendation cards, score breakdowns, review summaries and budget breakdown, **side-by-side product comparison in chat**, live web result cards with store links, approval card for cart changes, data-backed Discover catalog, Cart, Saved, Memory and Missions pages, per-account chat history, real-time agent trace panel, light/dark mode | Responsive and accessibility pass |
+| API | Health/readiness, catalog search, filters, product details, reviews, `POST /api/chat`, sign-in, memory, the approval-gated cart, saved items, missions, interactive API docs | SSE trace stream |
+| Agents | Router, Catalog, Product Discovery (live web), Budget, Review, Recommendation, Comparison, Memory, Cart (human approval via LangGraph interrupt/resume) and Response on LangGraph with conditional routing and a parallel analysis fan-out; Gemini or a deterministic provider; memory saved from chat ("I wear size M"); per-run trace events | Visual Search (optional) |
+| MCP | Catalog tools plus user-scoped preference and cart tools; the Catalog and Review agents call the MCP tool layer | |
+| Evaluation | One command measures all seven criteria from the proposal (`docs/evaluation.md`) | Run on the full catalog |
 | Data | Relational schema, migrations, idempotent demo seed, resumable Amazon Fashion import, weighted full-text index, pgvector retrieval and evaluation tools | Full-catalog embedding coverage |
 
 ## Technology
@@ -216,7 +218,8 @@ indicator needs a working database connection.
 
 In the chat, start with `hi` (routes to small talk), then try
 `running shoes under $40 with good reviews` to see grounded product cards and the agent
-trace panel populate.
+trace panel populate. For a full walkthrough of every feature, follow
+[the demo script](docs/demo-script.md).
 
 Then ask `which running shoes should I buy under $60?`. That phrasing routes to
 `recommend` instead of `search`, so the Budget and Review agents run in parallel and the
@@ -407,18 +410,93 @@ setup. Dataset import and pgvector activation must be repeated on each developer
 - [x] **Phase 4 — retrieval:** versioned embeddings, activated pgvector, hybrid search, and a recorded local evaluation across three retrieval modes.
 - [x] **Phase 5 — baseline agents:** provider abstraction (Gemini), routed LangGraph chat, grounded responses, real trace events, persisted multi-turn context, and wired dashboard.
 - [x] **Phase 6 — recommendations:** deterministic budget eligibility and value signals, composite review-quality scoring that separates products sharing a star rating, and hard-constraint-first top-k ranking with explainable score components, fanned out in parallel behind a dedicated `recommend` route.
-- [ ] **Phase 7 — MCP:** bounded tools backed by the same service layer as REST.
-- [ ] **Phase 8 — personal workflows:** accounts, persistent sessions, missions, memory, approval-gated cart.
-- [ ] **Phase 9 — product polish:** comparisons, SSE traces, responsive and accessibility work.
-- [ ] **Phase 10 — evaluation and release:** metrics, reproducible demos, deployment packaging.
+- [x] **Phase 7 — MCP:** an MCP server (`backend/mcp/`) with five bounded read-only catalog tools backed by the same service layer as REST, plus user-scoped preference and approval-gated cart tools. The Catalog and Review agents call this tool layer.
+- [x] **Phase 8 — personal workflows:** sign-in (two demo accounts), explicit memory (also saved from chat), the approval-gated cart with a human-in-the-loop Cart agent, saved items, missions, and the matching dashboard pages.
+- [x] **Product Discovery (live web):** the shopper chooses catalog or live web; web results go through the Budget and Recommendation agents.
+- [~] **Phase 9 — product polish:** comparison in chat is done. SSE traces and a responsive/accessibility pass remain.
+- [~] **Phase 10 — evaluation and release:** the evaluation harness is built; run it on the full catalog. Docker packaging is out of scope.
 - [ ] **Phase 11 — optional visual search.**
+
+## Accounts, memory and the approval-gated cart
+
+Sign in, save preferences, and let the assistant propose cart changes that only take effect
+after you approve them. Apply the new migration first:
+
+```bat
+python -m alembic -c backend\alembic.ini upgrade head
+```
+
+Set `AUTH_SECRET` in `.env` to a long random value anywhere other than local development (see
+`.env.example`); the API refuses to start otherwise.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/auth/login`, `GET /api/auth/me` | Demo sign-in (Guest: `guestlocal@gmail.com`, and Arwa: `arwa@gmail.com`; passwords are in `.env.example`) and current user |
+| `GET/PUT/DELETE /api/memory[/{key}]` | View, set and forget saved preferences |
+| `GET /api/cart` | The signed-in user's cart, with historical totals |
+| `POST /api/cart/actions` | Propose a change; returns a one-time approval token and changes nothing |
+| `POST /api/cart/actions/{id}/confirm`, `/cancel` | Apply with the token, or discard |
+| `POST /api/chat/{session_id}/approval` | Approve or decline the change the assistant proposed in chat |
+
+In chat, a signed-in user can say "add the second one to my cart". The response carries
+`pending_approval` and the cart is untouched until `/approval` is called with `approve`. See
+[Agents](docs/agents.md) and ADR-020 to ADR-024 in [Decisions](docs/decisions.md).
+
+Limits worth knowing: a paused approval is held in server memory, so restarting the API while a
+change is waiting cancels it and you ask again. Prices are historical and there is no checkout.
+
+## Live web discovery
+
+For a plain product search the assistant asks where to look: the Amazon dataset catalog or live
+web stores. The web path uses the `ddgs` metasearch library (no API key), so install the
+dependencies again after pulling:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+Web results go through the Budget and Recommendation agents (over-budget results are dropped).
+They have no review text, so the star rating shown in the search listing is used and results
+without one are labelled "No rating found". Prices come from search snippets and can be missing.
+Set `WEB_SEARCH_ENABLED=false` in `.env` to turn the web option off.
+
+## Evaluation
+
+```bash
+python -m backend.pipelines.evaluation.run                  # deterministic, no LLM needed
+python -m backend.pipelines.evaluation.run --llm --web      # Gemini router + live web task
+```
+
+It scores retrieval (Precision@K, Recall@K), recommendation constraints, routing, MCP tool
+execution, memory consistency, task completion and latency, writes
+`docs/evaluation/results.md`, and rolls back everything it touches. See
+[Evaluation](docs/evaluation.md).
+
+## MCP server
+
+Shopora exposes its catalog to any MCP client (Claude Desktop, an IDE, another agent) through
+five read-only tools (`search_products`, `get_product_details`, `get_product_reviews`,
+`semantic_search_products`, `get_catalog_filters`) and, for a signed-in user, preference and
+approval-gated cart tools (`get_user_preferences`, `set_user_preference`, `view_cart`,
+`prepare_cart_action`, `commit_cart_action`, `cancel_cart_action`). They call the same service
+layer as the REST API. See [MCP](docs/mcp.md) for the contracts and client configuration.
+
+```bash
+python -m backend.mcp.server                    # stdio, for local MCP clients
+python -m backend.mcp.server --transport http   # streamable HTTP on 127.0.0.1:8765
+```
+
+The account tools need `SHOPORA_MCP_TOKEN` set to a token from `POST /api/auth/login`.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md) — system design, data flow, layer ownership, agentic core.
 - [Agents](docs/agents.md) — agent roles, shared state, routing, data contracts.
 - [Decisions](docs/decisions.md) — the architecture decision record.
+- [MCP](docs/mcp.md) — tool contracts, limits and client setup.
 - [Implementation plan](docs/implementation-plan.md) — phased plan and per-phase exit criteria.
+- [Evaluation](docs/evaluation.md) — how the seven proposal criteria are measured.
+- [Demo script](docs/demo-script.md) — a step-by-step walkthrough of every feature.
 
 ## Authors
 

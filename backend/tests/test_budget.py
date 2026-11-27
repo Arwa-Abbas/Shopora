@@ -57,9 +57,7 @@ def test_unknown_price_is_never_treated_as_free_or_eligible() -> None:
 
 
 def test_unknown_price_candidates_are_not_dropped() -> None:
-    assessment = assess_budget(
-        [_candidate("A", 10.0), _candidate("B", None)], {"max_price": 50.0}
-    )
+    assessment = assess_budget([_candidate("A", 10.0), _candidate("B", None)], {"max_price": 50.0})
     assert set(assessment.candidates) == {"A", "B"}
 
 

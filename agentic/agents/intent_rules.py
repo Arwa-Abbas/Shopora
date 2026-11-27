@@ -15,17 +15,121 @@ from typing import Any
 # Explicit, auditable keyword sets. Order of checks matters: cart and compare
 # are narrow intents and are tested before the broad search intent.
 _CART_TERMS = (
+    "save it",
+    "save this",
+    "save that",
+    "save these",
+    "save those",
+    "save them",
+    "save all",
+    "save the",
+    "save for later",
+    "saved items",
+    "saved item",
+    "my saved",
+    "to saved",
+    "in saved",
+    "wishlist",
+    "wish list",
+    "unsave",
+    "from saved",
     "add to cart",
     "add to my cart",
     "put in cart",
     "remove from cart",
+    "remove from my cart",
+    "delete from cart",
+    "clear my cart",
+    "clear cart",
+    "empty my cart",
+    "empty cart",
     "my cart",
+    "in the cart",
     "view cart",
     "show cart",
     "checkout",
     "buy this",
     "buy it",
 )
+_WEB_TERMS = (
+    "search the web",
+    "search web",
+    "search online",
+    "search the internet",
+    "on the web",
+    "from the web",
+    "on the internet",
+    "from the internet",
+    "from other stores",
+    "from other websites",
+    "other stores",
+    "other websites",
+    "online stores",
+    "online store",
+    "online shops",
+    "web search",
+    "live search",
+    "live results",
+    "live products",
+    "find online",
+    "look online",
+    "buy online",
+    "on google",
+    "google for",
+    "from websites",
+    "from live websites",
+)
+_WEB_PHRASE_RE = re.compile(
+    r"\b(?:please\s+)?(?:search|look|find|check|browse|shop)?\s*(?:for\s+)?"
+    r"(?:it\s+)?(?:on|from|in|using|via)?\s*(?:the\s+)?(?:web|internet|online|google|live\s+(?:web|websites?|stores?)"
+    r"|other\s+(?:stores|websites|sites)|websites?)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_web_terms(message: str) -> str:
+    """Remove the "search the web" wording so only the product terms remain."""
+    text = message
+    for term in sorted(_WEB_TERMS, key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(term)}\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(
+        r"\b(?:also|too|please|live|for me|find me|show me)\b", " ", text, flags=re.IGNORECASE
+    )
+    return " ".join(text.split())
+
+
+_CATALOG_TERMS = (
+    "from the catalog",
+    "in the catalog",
+    "from our catalog",
+    "from your catalog",
+    "using the catalog",
+    "search the catalog",
+    "from the dataset",
+    "in the dataset",
+    "existing catalog",
+    "from the existing catalog",
+)
+
+
+def mentions_catalog_source(message: str) -> bool:
+    lowered = f" {message.lower()} "
+    return any(re.search(rf"\b{re.escape(t)}\b", lowered) for t in _CATALOG_TERMS)
+
+
+def mentions_web_source(message: str) -> bool:
+    lowered = f" {message.lower()} "
+    return any(re.search(rf"\b{re.escape(t)}\b", lowered) for t in _WEB_TERMS)
+
+
+def strip_source_terms(message: str) -> str:
+    """Remove "from the catalog" / "on the web" wording, leaving the shopping request."""
+    text = message
+    for term in sorted((*_CATALOG_TERMS, *_WEB_TERMS), key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(term)}\b", " ", text, flags=re.IGNORECASE)
+    return " ".join(text.split())
+
+
 _COMPARE_TERMS = (
     "compare",
     "comparison",
@@ -88,18 +192,70 @@ _SMALLTALK_TERMS = (
 
 #: Fashion nouns we recognise well enough to treat a bare mention as a search.
 _CATEGORY_TERMS: dict[str, tuple[str, ...]] = {
-    "shoes": ("shoe", "shoes", "sneaker", "sneakers", "boot", "boots", "sandal", "sandals",
-              "heel", "heels", "loafer", "loafers", "trainer", "trainers"),
+    "shoes": (
+        "shoe",
+        "shoes",
+        "sneaker",
+        "sneakers",
+        "boot",
+        "boots",
+        "sandal",
+        "sandals",
+        "heel",
+        "heels",
+        "loafer",
+        "loafers",
+        "trainer",
+        "trainers",
+    ),
     "dresses": ("dress", "dresses", "gown", "gowns"),
-    "tops": ("shirt", "shirts", "t-shirt", "tshirt", "tee", "top", "tops", "blouse", "sweater",
-             "hoodie", "hoodies", "sweatshirt"),
+    "tops": (
+        "shirt",
+        "shirts",
+        "t-shirt",
+        "tshirt",
+        "tee",
+        "top",
+        "tops",
+        "blouse",
+        "sweater",
+        "hoodie",
+        "hoodies",
+        "sweatshirt",
+    ),
     "outerwear": ("jacket", "jackets", "coat", "coats", "blazer", "parka"),
-    "bottoms": ("jeans", "pant", "pants", "trouser", "trousers", "short", "shorts", "skirt",
-                "skirts", "legging", "leggings"),
+    "bottoms": (
+        "jeans",
+        "pant",
+        "pants",
+        "trouser",
+        "trousers",
+        "short",
+        "shorts",
+        "skirt",
+        "skirts",
+        "legging",
+        "leggings",
+    ),
     "bags": ("bag", "bags", "backpack", "purse", "handbag", "tote", "wallet"),
-    "accessories": ("watch", "watches", "belt", "belts", "scarf", "hat", "cap", "sunglasses",
-                    "jewelry", "necklace", "earring", "earrings", "ring", "socks", "glove",
-                    "gloves"),
+    "accessories": (
+        "watch",
+        "watches",
+        "belt",
+        "belts",
+        "scarf",
+        "hat",
+        "cap",
+        "sunglasses",
+        "jewelry",
+        "necklace",
+        "earring",
+        "earrings",
+        "ring",
+        "socks",
+        "glove",
+        "gloves",
+    ),
 }
 
 #: Budget phrasing -> we take the number that follows.
@@ -202,7 +358,7 @@ def extract_constraints(message: str) -> dict[str, Any]:
 
 def build_search_query(message: str) -> str:
     """Reduce a sentence to the product terms worth sending to full-text search."""
-    text = _BETWEEN_RE.sub(" ", message)
+    text = _BETWEEN_RE.sub(" ", strip_source_terms(message))
     text = _MAX_PRICE_RE.sub(" ", text)
     text = _MIN_PRICE_RE.sub(" ", text)
     for term in _WELL_RATED_TERMS:
@@ -233,6 +389,17 @@ def classify(message: str) -> RuleDecision:
 
     if _contains(lowered, _CART_TERMS):
         return RuleDecision(route="cart", rationale="cart keyword present")
+
+    if _contains(lowered, _WEB_TERMS):
+        stripped = strip_web_terms(text)
+        web_query = build_search_query(stripped)
+        if web_query:
+            return RuleDecision(
+                route="web",
+                search_query=web_query,
+                constraints=extract_constraints(text),
+                rationale="web search requested",
+            )
 
     if _contains(lowered, _COMPARE_TERMS):
         return RuleDecision(route="compare", rationale="comparison keyword present")
@@ -315,6 +482,11 @@ _GENERIC_FOLLOW_UP_WORDS = frozenset(
 )
 
 
+def is_follow_up(message: str) -> bool:
+    lowered = message.lower()
+    return any(term in lowered for term in _FOLLOW_UP_TERMS)
+
+
 def classify_with_history(message: str, history: list[dict[str, Any]]) -> RuleDecision:
     """Resolve short search follow-ups from bounded, persisted conversation history."""
     current = classify(message)
@@ -328,7 +500,7 @@ def classify_with_history(message: str, history: list[dict[str, Any]]) -> RuleDe
         if item.get("role") != "user":
             continue
         decision = classify(str(item.get("content", "")))
-        if decision.route in {"search", "recommend"}:
+        if decision.route in {"search", "recommend", "web"}:
             previous = decision
             break
     if previous is None:

@@ -7,10 +7,20 @@ import {
   type BudgetAssessment,
   type ChatCandidate,
   type ChatMessage,
+  type Choice,
+  type Comparison,
+  type WebResult,
+  type PendingApproval,
+  type ApprovalResolution,
   type Recommendation,
   type ReviewAnalysis,
 } from "@/components/chat-store";
 import { describeTraceEvent } from "@/components/agent-trace";
+import { ProductThumb } from "@/components/product-thumb";
+import { RichText } from "@/components/rich-text";
+import { SaveButton } from "@/components/save-button";
+import { describePreview } from "@/components/cart-approval";
+import { formatWhen } from "@/lib/format";
 
 const prompts = [
   { eyebrow: "STYLE", title: "Build an outfit", detail: "Find pieces for an occasion or an everyday look", prompt: "Show me comfortable everyday sneakers" },
@@ -23,7 +33,10 @@ const routeLabels: Record<string, string> = {
   recommend: "Ranked recommendation",
   compare: "Comparison",
   cart: "Cart",
+  web: "Live web search",
+  ask_source: "Choose a source",
   clarify: "Needs detail",
+  remember: "Memory",
   smalltalk: "Assistant",
 };
 
@@ -31,6 +44,99 @@ function formatPrice(value: number | null) {
   return value == null
     ? "Price not recorded"
     : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+}
+
+function WebResults({ results }: { results: WebResult[] }) {
+  if (results.length === 0) return null;
+  return (
+    <div className="chat-results web">
+      <span className="chat-results-label">
+        {results.length} live {results.length === 1 ? "result" : "results"} from the web
+      </span>
+      <div className="chat-result-grid">
+        {results.map((item) => (
+          <a
+            className="chat-result web-card"
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={`Open ${item.store}`}
+          >
+            <div
+              className="chat-result-image"
+              style={item.image_url ? { backgroundImage: `url("${item.image_url.replaceAll('"', "%22")}")` } : undefined}
+              role="img"
+              aria-label={item.title}
+            >
+              {!item.image_url && <span>No image</span>}
+            </div>
+            <div className="chat-result-body">
+              <strong title={item.title}>{item.title}</strong>
+              <span className="chat-result-store">{item.store}</span>
+              <div className="chat-result-meta">
+                <span className={item.price == null ? "chat-result-price unknown" : "chat-result-price"}>
+                  {item.price == null ? "See price on site" : formatPrice(item.price)}
+                </span>
+                <span className="web-visit">Visit site ↗</span>
+              </div>
+              <div className="web-chips">
+                <span className="rec-chip">
+                  {item.rating == null
+                    ? "No rating found"
+                    : `★ ${item.rating.toFixed(1)}${item.rating_number ? ` (${item.rating_number.toLocaleString()})` : ""}`}
+                </span>
+                {item.remaining_budget != null && <span className="rec-chip good">{formatPrice(item.remaining_budget)} under budget</span>}
+                {item.price == null && <span className="rec-chip">Price not shown</span>}
+              </div>
+            </div>
+          </a>
+        ))}
+      </div>
+      <p className="chat-results-note">Live results from other websites. Prices come from search snippets; confirm on the store&apos;s page.</p>
+    </div>
+  );
+}
+
+function ComparisonTable({ comparison }: { comparison: Comparison }) {
+  if (comparison.status !== "ok" || comparison.products.length < 2) return null;
+  return (
+    <div className="compare-card" role="table" aria-label="Product comparison">
+      <div className="compare-row compare-head" role="row" style={{ gridTemplateColumns: `140px repeat(${comparison.products.length}, minmax(140px, 1fr))` }}>
+        <span role="columnheader" />
+        {comparison.products.map((product) => (
+          <span role="columnheader" key={product.parent_asin ?? product.title} className="compare-product">
+            <ProductThumb url={product.image_url} title={product.title} className="compare-thumb" />
+            <strong>{product.title}</strong>
+          </span>
+        ))}
+      </div>
+      {comparison.rows.map((row) => (
+        <div className="compare-row" role="row" key={row.label} style={{ gridTemplateColumns: `140px repeat(${comparison.products.length}, minmax(140px, 1fr))` }}>
+          <span role="rowheader" className="compare-label">{row.label}</span>
+          {row.values.map((value, index) => (
+            <span role="cell" key={index} className={row.best === index ? "compare-best" : undefined}>
+              {value}
+              {row.best === index && <em className="compare-chip">Best</em>}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChoiceButtons({ choices }: { choices: Choice[] }) {
+  const { sendMessage, sending } = useChatStore();
+  return (
+    <div className="choice-row" role="group" aria-label="Where to search">
+      {choices.map((choice) => (
+        <button key={choice.label} className="btn btn-primary" disabled={sending} onClick={() => sendMessage(choice.message)}>
+          {choice.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function ProductResults({ candidates }: { candidates: ChatCandidate[] }) {
@@ -66,6 +172,7 @@ function ProductResults({ candidates }: { candidates: ChatCandidate[] }) {
                       }`}
                 </span>
               </div>
+              <SaveButton asin={item.parent_asin} />
             </div>
           </article>
         ))}
@@ -246,6 +353,7 @@ function RecommendationResults({
               </div>
               <div className="rec-body">
                 <strong title={item.title}>{item.title}</strong>
+                <SaveButton asin={item.parent_asin} />
                 <div className="chat-result-meta">
                   <span className={item.price_unknown ? "chat-result-price unknown" : "chat-result-price"}>
                     {formatPrice(item.historical_price)}
@@ -309,7 +417,50 @@ function RecommendationResults({
   );
 }
 
-function Message({ message }: { message: ChatMessage }) {
+const resolutionCopy: Record<ApprovalResolution, string> = {
+  approved: "Approved and applied",
+  declined: "Declined, nothing changed",
+  failed: "Could not be applied",
+  lost: "No longer available, ask again",
+};
+
+/** The human-in-the-loop step: nothing touches the cart until Approve is pressed. */
+function ApprovalCard({
+  pending,
+  resolution,
+  live,
+}: {
+  pending: PendingApproval;
+  resolution?: ApprovalResolution;
+  live: boolean;
+}) {
+  const { decideApproval, sending } = useChatStore();
+  const { preview } = pending;
+  return (
+    <div className={`approval-card${resolution ? " resolved" : ""}`} role="region" aria-label="Cart change awaiting approval">
+      <span className="approval-kicker">{resolution ? resolutionCopy[resolution].toUpperCase() : "WAITING FOR YOUR APPROVAL"}</span>
+      <strong className="approval-title">{describePreview({ ...preview, parent_asin: null, cart_item_count_after: 0 })}</strong>
+      <p className="approval-detail">
+        {preview.quantity_before} → {preview.quantity_after} in cart
+        {preview.historical_price != null && <> · {formatPrice(preview.historical_price)} each (historical)</>}
+        {preview.price_unknown && <> · price not recorded</>}
+      </p>
+      {!resolution && (
+        <>
+          <p className="approval-fine">Nothing changes until you approve. Expires {formatWhen(pending.expires_at)}. There is no checkout.</p>
+          {live && (
+            <div className="approval-actions">
+              <button className="btn btn-primary" disabled={sending} onClick={() => decideApproval("approve")}>Approve</button>
+              <button className="btn" disabled={sending} onClick={() => decideApproval("reject")}>Decline</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Message({ message, live }: { message: ChatMessage; live: boolean }) {
   const isUser = message.role === "user";
   return (
     <article className={`message ${message.role}${message.failed ? " failed" : ""}`}>
@@ -321,7 +472,12 @@ function Message({ message }: { message: ChatMessage }) {
             <span className="chat-route-badge">{routeLabels[message.route] ?? message.route}</span>
           )}
         </strong>
-        <p>{message.text}</p>
+        {isUser ? <p className="user-text">{message.text}</p> : <RichText text={message.text} />}
+        {!isUser && live && message.choices && message.choices.length > 0 && <ChoiceButtons choices={message.choices} />}
+        {!isUser && message.comparison && <ComparisonTable comparison={message.comparison} />}
+        {!isUser && message.webResults && message.webResults.length > 0 && <WebResults results={message.webResults} />}
+        {!isUser && message.pending && <ApprovalCard pending={message.pending} live={live} />}
+        {!isUser && message.approval && <ApprovalCard pending={message.approval.pending} resolution={message.approval.resolution} live={false} />}
         {!isUser && message.trace && message.trace.length > 0 && <details className="chat-trace-details">
           <summary>View agent steps <span>{message.trace.length} events</span></summary>
           <ol>{message.trace.map((event, index) => <li key={`${event.timestamp}-${index}`}><strong>{describeTraceEvent(event)}</strong><small>{event.agent}{event.duration_ms != null ? ` · ${Math.round(event.duration_ms)} ms` : ""}</small></li>)}</ol>
@@ -344,6 +500,22 @@ function Message({ message }: { message: ChatMessage }) {
 export function ChatWorkspace() {
   const [draft, setDraft] = useState("");
   const { messages, sendMessage, sending, pendingId, activeId, error } = useChatStore();
+
+  // Missions hand a ready-made request to the composer; read it once and clear it.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const prefill = window.sessionStorage.getItem("shopora-prefill");
+        if (prefill) {
+          window.sessionStorage.removeItem("shopora-prefill");
+          setDraft(prefill);
+        }
+      } catch {
+        /* Optional convenience. */
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
   const sendingHere = sending && pendingId === activeId;
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -374,16 +546,18 @@ export function ChatWorkspace() {
 
   return (
     <div className="conversation">
-      <div className="conversation-heading">
-        <div>
-          <span className="section-overline">YOUR PERSONAL SHOPPING COPILOT</span>
-          <h2>Find your next favorite, faster.</h2>
-          <p>
-            Tell Shopora what you need. We’ll help narrow the options around your style, budget,
-            and priorities.
-          </p>
+      {messages.length === 0 && (
+        <div className="conversation-heading">
+          <div>
+            <span className="section-overline">YOUR PERSONAL SHOPPING COPILOT</span>
+            <h2>Find your next favorite, faster.</h2>
+            <p>
+              Tell Shopora what you need. We’ll help narrow the options around your style, budget,
+              and priorities.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="conversation-scroll" aria-live="polite" ref={scrollRef}>
         {messages.length === 0 ? (
@@ -405,7 +579,7 @@ export function ChatWorkspace() {
         ) : (
           <div className="message-list">
             {messages.map((message, index) => (
-              <Message message={message} key={`${message.runId ?? "m"}-${index}`} />
+              <Message message={message} live={index === messages.length - 1} key={`${message.runId ?? "m"}-${index}`} />
             ))}
             {sendingHere && (
               <article className="message assistant">

@@ -52,7 +52,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
         stored.append(kwargs)
         return SimpleNamespace(**kwargs)
 
-    def fake_build_deps(_db, *, provider=None, max_results=8):
+    def fake_build_deps(_db, *, provider=None, max_results=8, **_unused):
         def search(query: str, constraints: dict[str, Any], limit: int):
             return [dict(CANDIDATE)], 1
 
@@ -214,7 +214,7 @@ def recommend_client(client, monkeypatch: pytest.MonkeyPatch):
     """The same client, but with a catalog of two equally rated products and
     review rows, so the recommend route can actually rank."""
 
-    def fake_build_deps(_db, *, provider=None, max_results=8):
+    def fake_build_deps(_db, *, provider=None, max_results=8, **_unused):
         return AgentDeps(
             search_catalog=lambda *_: ([dict(row) for row in RANKED_PAIR], 2),
             get_reviews=lambda asin, limit: REVIEW_ROWS.get(asin, ([], 0)),
@@ -285,12 +285,8 @@ def test_search_turn_carries_no_recommendation_payload(recommend_client) -> None
 
 
 def test_recommendation_payload_is_persisted_for_replay(recommend_client) -> None:
-    recommend_client.post(
-        "/api/chat", json={"message": "which running shoes should i buy"}
-    )
-    assistant_turns = [
-        entry for entry in recommend_client.stored if entry["role"] == "assistant"
-    ]
+    recommend_client.post("/api/chat", json={"message": "which running shoes should i buy"})
+    assistant_turns = [entry for entry in recommend_client.stored if entry["role"] == "assistant"]
     saved = assistant_turns[-1]["recommendations"]
     assert saved["recommendation"]["explanation"]
     assert saved["budget"]

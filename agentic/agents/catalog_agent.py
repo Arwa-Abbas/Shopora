@@ -29,6 +29,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         "tool_called",
         data={
             "tool": "search_catalog",
+            "via": deps.transport,
             "query": query,
             "constraints": constraints,
             "limit": deps.max_results,

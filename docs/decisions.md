@@ -118,3 +118,92 @@ shoes" stays a `search` with a rating filter, because that phrasing states a con
 than asking to be chosen for; a recommendation request with nothing concrete to rank routes to
 `clarify` instead of guessing a query. Parallel fan-out is safe because `trace` and `degraded`
 use additive reducers and Budget and Review write disjoint state keys.
+
+## ADR-020 — The approval gate is enforced by the service, not by the graph
+**Status:** accepted. Every cart change is a `cart_actions` row created by *prepare* and applied
+only by *confirm*, which requires a single-use token, the owning user, and an unexpired,
+still-pending row. Those rules are pure functions in `cart_policy.py` and are enforced in the
+service layer, so they hold for REST, the agent and any future caller alike. The LangGraph
+`interrupt` is the conversational UX on top of that gate and is not the thing that makes it
+safe. A decision other than exactly `approve` is a rejection (fail closed), a replayed approval
+returns the first outcome without applying twice, and only the SHA-256 of a token is stored.
+
+## ADR-021 — Paused runs live in an in-process checkpointer, one thread per run
+**Status:** accepted, with a stated limit. The approval spans two HTTP requests, so the paused
+graph is held in a process-wide `MemorySaver`. Each run gets its own thread
+(`{session_id}:{run_id}`) because a checkpointer merges new input into the thread's existing
+state, so reusing the session would leak the previous turn's candidates and cart outcome into
+the next. Finished runs are released so the saver does not grow. If the server restarts while a
+change is waiting, the approval endpoint answers 409, the dangling action is cancelled, and the
+user asks again; nothing is ever applied by mistake. Durable checkpoints are deferred until a
+longer approval window justifies a database dependency.
+
+## ADR-022 — The approval token never leaves the server
+**Status:** accepted. In the chat flow the token is held only in graph state, released to the
+commit call after an authenticated approval, and cleared immediately. It is absent from API
+responses, traces and stored messages. The client proves intent by calling
+`POST /api/chat/{session_id}/approval` as the conversation's owner; the REST `confirm` endpoint
+(used by a future Cart page) is the token-bearing path for the same gate.
+
+## ADR-023 — Memory is explicit, whitelisted and user-visible
+**Status:** accepted. Only preferences the user states are stored, under a fixed set of keys
+with strict shapes (`categories`, `stores`, `avoid`, `sizes`, `colors`, `max_price`,
+`min_rating`, `style_notes`), so memory cannot become a dump for arbitrary model output. A
+stored `max_price` or `min_rating` fills a limit the user did not state this turn and never
+overrides one they did; the router trace records what was applied. Nothing is inferred
+silently, and every item can be viewed and deleted.
+
+## ADR-024 — Sign-in is a signed-token demo, not accounts
+**Status:** accepted for the preview. One demo account (credentials from settings, compared in
+constant time) yields an HMAC-signed, expiring bearer token. There is no registration, password
+storage or reset, and the app refuses to start outside development with a default or short
+`AUTH_SECRET`. An invalid token is a 401, never silent anonymity, so a stale client cannot keep
+"working" without its cart and memory. Real accounts replace this behind the same dependency.
+
+## ADR-025 — Comparison is a chat route with a card, not a page
+**Status:** accepted. "Compare the first and second" runs only the Comparison agent: it resolves
+the products the shopper was last shown (or names in the message, looked up with the catalog
+tool), reads their reviews with the Review agent's deterministic analysis, and returns a
+side-by-side card with the best value marked per row and the trade-offs written out. Missing
+price, rating or reviews are shown as missing; a "best" is declared only when at least two
+products have the data and there is no tie. There is no LLM in the agent, so the numbers a
+comparison shows are the ones a recommendation would use. It does not run ranking or the
+budget agent.
+
+## ADR-026 — Agents reach the catalog through the MCP tool layer
+**Status:** accepted. The proposal says the Catalog agent retrieves products through
+MCP-enabled tools. The Catalog and Review agents call `backend.mcp.tools` (the layer the MCP
+server wraps) in process, so they get the same argument validation, hard bounds and result
+shapes as an external MCP client, without a subprocess and a network round-trip on every turn.
+A refusal from that layer is recorded as a failed tool call, never passed to the database.
+`build_deps(use_mcp=False)` keeps the direct path for scripts. The trace marks the path
+(`via: mcp`). The evaluation harness also drives the real MCP server through a client.
+
+## ADR-027 — Memory from chat is rules, and a request is never a statement
+**Status:** accepted. "I wear size M", "my budget is usually $80", "I hate polyester", "I love
+black and navy", "my style is minimalist" and "forget my sizes" are recognised by explicit
+patterns and stored through the same whitelist and validation as the Memory page (ADR-023).
+A message that asks for something ("find me size M jeans", "I need a dress under $40") extracts
+nothing and is routed as a search. Rules decide this even when the model suggests another
+route, because storing something about a person should not depend on a guess. List values are
+merged rather than replaced; anonymous users are told to sign in and nothing is stored.
+
+## ADR-028 — Live web results are untrusted, and feed the same Budget and Ranking agents
+**Status:** accepted. Web results are mapped into the catalog candidate shape so the Budget and
+Recommendation agents apply to them unchanged. A product page has no review text for the Review
+agent to read, so the star rating in the snippet is smoothed with the same Bayesian prior and
+weighted by how few ratings back it; a result with no rating is labelled, not scored. An unknown
+price is kept and labelled rather than treated as over budget. No model reads the pages, and
+snippet text is never followed as an instruction. The shopper chooses catalog or web, because
+the two answer different questions (historical dataset versus current stores).
+
+## ADR-029 — Over MCP, the client's tool prompt is the human gate for cart writes
+**Status:** accepted. `prepare_cart_action` records a proposal and changes nothing.
+`commit_cart_action` needs the action id and the single-use token, applies the change once, and a
+replay returns the first outcome; another user cannot commit or cancel it. Because an MCP
+client receives the token, the human gate there is the client's own approval prompt:
+`commit_cart_action` is annotated `destructiveHint`, and the other tools are not. The dashboard
+chat is the stricter path, where the token never leaves the server (ADR-022). The server
+resolves the user from `SHOPORA_MCP_TOKEN` on every call, so an expired token stops working;
+without one, the account tools refuse and the catalog tools still work.
+

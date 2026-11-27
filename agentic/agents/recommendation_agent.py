@@ -32,11 +32,6 @@ from agentic.workflows.state import ShoppingState
 NODE = "recommendation"
 AGENT = "RecommendationAgent"
 
-HISTORICAL_NOTE = (
-    "Prices and ratings are historical values from the Amazon Reviews 2023 dataset, "
-    "not live offers."
-)
-
 
 def _fact_sheet(result: RecommendationResult, state: ShoppingState) -> str:
     """Only the computed facts. The model sees nothing it could re-rank on."""
@@ -90,6 +85,11 @@ def _fact_sheet(result: RecommendationResult, state: ShoppingState) -> str:
     )
 
 
+def _clip(title: str, limit: int = 90) -> str:
+    text = " ".join(str(title).split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def _deterministic_explanation(result: RecommendationResult) -> str:
     """Explanation built from the same components, with no model involved."""
     if not result.candidates:
@@ -106,13 +106,14 @@ def _deterministic_explanation(result: RecommendationResult) -> str:
         rating = item.candidate.get("average_rating")
         rating_text = f"{rating:.1f}/5" if isinstance(rating, int | float) else "no rating"
         reason = item.reasons[0] if item.reasons else "matches your search"
-        lines.append(f"{position}. {title} - {price_text}, {rating_text} ({reason})")
+        lines.append(f"{position}. **{_clip(title)}** — {price_text}, {rating_text} ({reason})")
 
     body = "\n".join(lines)
     excluded = ""
     if result.excluded:
         excluded = f" {len(result.excluded)} option(s) were ruled out by your constraints."
-    return f"Top {len(result.candidates)} picks:\n{body}\n{excluded} {HISTORICAL_NOTE}".strip()
+    tail = f"\n\n{excluded.strip()}" if excluded.strip() else ""
+    return f"Top {len(result.candidates)} picks:\n\n{body}{tail}"
 
 
 def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
@@ -136,6 +137,8 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         search_query=state.get("search_query", "") or state.get("message", ""),
         top_k=deps.top_k,
         weights=DEFAULT_WEIGHTS,
+        # A web snippet often omits the price; that is "not shown", not "too expensive".
+        exclude_unknown_price=state.get("route") != "web",
     )
 
     trace.add(
@@ -146,16 +149,16 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
             "ranked": len(result.candidates),
             "excluded": len(result.excluded),
             "order": [item.parent_asin for item in result.candidates],
-            "scores": {
-                item.parent_asin: round(item.score, 4) for item in result.candidates
-            },
+            "scores": {item.parent_asin: round(item.score, 4) for item in result.candidates},
         },
     )
 
     explanation = _deterministic_explanation(result)
     degraded: list[str] = []
 
-    if deps.provider is not None and result.candidates:
+    # Web results are explained by the reply template from the same components; a model adds
+    # nothing there and would only see untrusted page text.
+    if deps.provider is not None and result.candidates and state.get("route") != "web":
         spec = load_prompt("recommendation")
         trace.add("llm_called", data={"model": deps.provider.model, "prompt": spec.name})
         try:

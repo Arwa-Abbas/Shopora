@@ -15,4 +15,10 @@ TOOL_NAMES: tuple[str, ...] = (
     "fetch_product",
     "get_product_reviews",
     "get_rating_summary",
+    "view_cart",
+    "prepare_cart_action",
+    "commit_cart_action",
+    "cancel_cart_action",
+    "remember_preference",
+    "forget_preference",
 )

@@ -62,7 +62,7 @@ def test_over_budget_is_excluded_however_good_its_reviews() -> None:
         [_candidate("CHEAP", 30.0), _candidate("DEAR", 500.0)],
         {"max_price": 50.0},
         reviews={
-            "DEAR": _review_analysis(1.0),   # perfect reviews
+            "DEAR": _review_analysis(1.0),  # perfect reviews
             "CHEAP": _review_analysis(0.1),  # poor reviews
         },
     )

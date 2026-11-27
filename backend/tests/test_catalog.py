@@ -68,9 +68,7 @@ def test_total_pages_handles_empty_and_partial_pages() -> None:
 
 
 def test_catalog_products_endpoint_returns_validated_page(monkeypatch) -> None:
-    monkeypatch.setattr(
-        catalog_api, "list_products", lambda _db, _search: ([_demo_product()], 1)
-    )
+    monkeypatch.setattr(catalog_api, "list_products", lambda _db, _search: ([_demo_product()], 1))
     response = catalog_api.catalog_products(
         db=object(),
         q="shoe",

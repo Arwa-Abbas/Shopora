@@ -40,9 +40,7 @@ def api_health(
             status="ok", detail=f"LangGraph {graph_result['status']}"
         )
     except Exception:  # pragma: no cover - defensive readiness boundary
-        components["agentic"] = ComponentHealth(
-            status="error", detail="LangGraph bootstrap failed"
-        )
+        components["agentic"] = ComponentHealth(status="error", detail="LangGraph bootstrap failed")
 
     overall = "ok" if all(item.status == "ok" for item in components.values()) else "degraded"
     return HealthResponse(

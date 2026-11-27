@@ -15,13 +15,25 @@ class BootstrapState(TypedDict):
 
 # Phase 5 shopping workflow.
 
-Route = Literal["search", "recommend", "compare", "cart", "clarify", "smalltalk"]
+Route = Literal[
+    "search",
+    "recommend",
+    "compare",
+    "cart",
+    "web",
+    "remember",
+    "ask_source",
+    "clarify",
+    "smalltalk",
+]
 
 ROUTES: tuple[Route, ...] = (
     "search",
     "recommend",
     "compare",
     "cart",
+    "web",
+    "remember",
     "clarify",
     "smalltalk",
 )
@@ -63,6 +75,19 @@ class ShoppingState(TypedDict, total=False):
     candidates: list[dict[str, Any]]
     candidate_total: int
 
+    # Quick-reply buttons offered with a reply: [{"label": ..., "message": ...}]
+    choices: list[dict[str, str]]
+
+    # Web discovery output: cards from live websites, each with a link to the store
+    web_results: list[dict[str, Any]]
+    web_status: str
+
+    # Memory output: what the Memory agent stored or forgot this turn
+    memory_outcome: dict[str, Any]
+
+    # Comparison output: side-by-side rows, winners and notes for products being compared
+    comparison: dict[str, Any]
+
     # Budget output: BudgetAssessment payload (flags + value signals)
     budget_assessment: dict[str, Any]
 
@@ -73,8 +98,20 @@ class ShoppingState(TypedDict, total=False):
     recommendations: dict[str, Any]
     ranked_candidates: list[dict[str, Any]]
 
-    # Explicit user preferences (populated by the Phase 8 memory layer)
+    # Explicit user preferences (loaded from the Phase 8 memory layer)
     preferences: dict[str, Any]
+
+    # Candidates shown in the previous assistant turn, so "add the second one" can be
+    # resolved against what the user actually saw.
+    previous_candidates: list[dict[str, Any]]
+
+    # Cart agent. ``pending_approval`` is set while a change waits for a human and holds
+    # no secret; ``approval_token`` is the single-use credential for that change. It lives
+    # only in graph state (never in a response, trace or stored message) and is cleared as
+    # soon as the decision is made.
+    cart_outcome: dict[str, Any]
+    pending_approval: dict[str, Any] | None
+    approval_token: str | None
 
     # Response output
     reply: str
@@ -91,6 +128,7 @@ def initial_state(
     message: str,
     user_id: str | None = None,
     history: list[dict[str, Any]] | None = None,
+    previous_candidates: list[dict[str, Any]] | None = None,
 ) -> ShoppingState:
     """Build the starting state for one conversational turn."""
     return ShoppingState(
@@ -99,6 +137,7 @@ def initial_state(
         user_id=user_id,
         message=message,
         history=list(history or []),
+        previous_candidates=list(previous_candidates or []),
         trace=[],
         degraded=[],
     )

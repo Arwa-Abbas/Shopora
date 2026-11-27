@@ -196,9 +196,7 @@ def test_gemini_falls_back_when_the_primary_model_is_overloaded(monkeypatch) -> 
         return _FakeResponse(200, payload=_ok_body("fell back"))
 
     monkeypatch.setattr(httpx, "post", fake_post)
-    provider = gem.GeminiProvider(
-        api_key="k", model="busy-model", fallback_models=("spare-model",)
-    )
+    provider = gem.GeminiProvider(api_key="k", model="busy-model", fallback_models=("spare-model",))
 
     result = provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
     assert result.text == "fell back"

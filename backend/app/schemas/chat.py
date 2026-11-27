@@ -67,6 +67,40 @@ class RecommendationResponse(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class PendingApprovalResponse(BaseModel):
+    """A cart change the assistant has proposed and is waiting on a person to decide.
+
+    It carries no credential. The approval token stays on the server, and deciding is done
+    by an authenticated call to ``POST /api/chat/{session_id}/approval``.
+    """
+
+    action_id: str
+    preview: dict[str, Any]
+    expires_at: str
+
+
+class WebResultResponse(BaseModel):
+    title: str
+    url: str
+    store: str
+    image_url: str | None = None
+    price: float | None = None
+    rating: float | None = None
+    rating_number: int | None = None
+    snippet: str = ""
+    labels: list[str] = Field(default_factory=list)
+    remaining_budget: float | None = None
+
+
+class ChoiceResponse(BaseModel):
+    label: str
+    message: str
+
+
+class ApprovalRequest(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
 class ChatResponse(BaseModel):
     session_id: str
     run_id: str
@@ -80,6 +114,14 @@ class ChatResponse(BaseModel):
     reviews: dict[str, Any] = Field(default_factory=dict)
     trace: list[TraceEventResponse] = Field(default_factory=list)
     degraded: list[str] = Field(default_factory=list)
+    pending_approval: PendingApprovalResponse | None = None
+    #: Live web results (each with a link to the store) when the shopper chose the web.
+    web_results: list[WebResultResponse] = Field(default_factory=list)
+    comparison: dict[str, Any] | None = None
+    #: Quick-reply buttons offered with the reply, e.g. catalog or live web.
+    choices: list[ChoiceResponse] = Field(default_factory=list)
+    #: Set only by the approval endpoint: approved, declined or failed.
+    approval_resolution: str | None = None
 
 
 class ChatMessageResponse(BaseModel):

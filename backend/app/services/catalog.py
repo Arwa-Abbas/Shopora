@@ -67,26 +67,30 @@ def build_catalog_statement(search: CatalogSearch) -> Select:
             Product.rating_number.desc().nullslast(),
             Product.parent_asin,
         )
-    return statement.options(selectinload(Product.images)).offset(
-        (search.page - 1) * search.page_size
-    ).limit(search.page_size)
+    return (
+        statement.options(selectinload(Product.images))
+        .offset((search.page - 1) * search.page_size)
+        .limit(search.page_size)
+    )
 
 
 def list_products(db: Session, search: CatalogSearch) -> tuple[list[Product], int]:
-    count_statement = _apply_catalog_filters(
-        select(func.count()).select_from(Product), search
-    )
+    count_statement = _apply_catalog_filters(select(func.count()).select_from(Product), search)
     total = db.execute(count_statement).scalar_one()
     products = db.scalars(build_catalog_statement(search)).unique().all()
     return list(products), total
 
 
 def get_product(db: Session, parent_asin: str) -> Product | None:
-    return db.scalars(
-        select(Product)
-        .where(Product.parent_asin == parent_asin)
-        .options(selectinload(Product.images))
-    ).unique().one_or_none()
+    return (
+        db.scalars(
+            select(Product)
+            .where(Product.parent_asin == parent_asin)
+            .options(selectinload(Product.images))
+        )
+        .unique()
+        .one_or_none()
+    )
 
 
 def list_reviews(
@@ -101,13 +105,9 @@ def list_reviews(
     ).scalar_one()
     statement = select(Review).where(Review.parent_asin == parent_asin)
     if sort == "recent":
-        statement = statement.order_by(
-            Review.review_timestamp.desc().nullslast(), Review.id
-        )
+        statement = statement.order_by(Review.review_timestamp.desc().nullslast(), Review.id)
     elif sort == "rating":
-        statement = statement.order_by(
-            Review.rating.desc(), Review.helpful_vote.desc(), Review.id
-        )
+        statement = statement.order_by(Review.rating.desc(), Review.helpful_vote.desc(), Review.id)
     else:
         statement = statement.order_by(
             Review.helpful_vote.desc(), Review.review_timestamp.desc().nullslast(), Review.id

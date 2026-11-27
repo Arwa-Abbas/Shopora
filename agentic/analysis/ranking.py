@@ -100,9 +100,7 @@ class RecommendationResult:
     excluded: list[dict[str, Any]] = field(default_factory=list)
     sort_method: str = "weighted_deterministic_v1"
     weights: dict[str, float] = field(default_factory=dict)
-    data_freshness: str = (
-        "Amazon Reviews 2023 dataset snapshot; prices and ratings are historical."
-    )
+    data_freshness: str = "Amazon Reviews 2023 dataset snapshot; prices and ratings are historical."
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -151,8 +149,7 @@ def _preference_match(
     reasons: list[str] = []
     prefs = preferences or {}
     haystack = " ".join(
-        str(candidate.get(key) or "")
-        for key in ("title", "main_category", "store")
+        str(candidate.get(key) or "") for key in ("title", "main_category", "store")
     ).lower()
 
     liked_categories = [str(c).lower() for c in (prefs.get("categories") or [])]
@@ -194,6 +191,7 @@ def rank_candidates(
     search_query: str = "",
     top_k: int = 5,
     weights: RankingWeights = DEFAULT_WEIGHTS,
+    exclude_unknown_price: bool = True,
 ) -> RecommendationResult:
     """Apply hard constraints, score what survives, return an ordered top-k."""
     constraints = constraints or {}
@@ -237,7 +235,7 @@ def rank_candidates(
                 }
             )
             continue
-        if price is None and has_budget_ceiling:
+        if price is None and has_budget_ceiling and exclude_unknown_price:
             # Cannot prove an unknown price respects a hard ceiling.
             result.excluded.append(
                 {
@@ -269,9 +267,7 @@ def rank_candidates(
         relevance = _relevance(index, total)
         affordability = _as_float(entry.get("affordability"))
         review_quality = _as_float(analysis.get("quality_score"))
-        preference, preference_reasons = _preference_match(
-            candidate, preferences, search_query
-        )
+        preference, preference_reasons = _preference_match(candidate, preferences, search_query)
 
         labels: list[str] = []
         reasons: list[str] = list(preference_reasons)

@@ -70,6 +70,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         "tool_called",
         data={
             "tool": "get_product_reviews",
+            "via": deps.transport,
             "products": [c["parent_asin"] for c in subjects],
             "sample_size": deps.review_sample_size,
         },

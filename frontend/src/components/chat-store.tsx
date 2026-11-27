@@ -2,7 +2,58 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+import { useAuth } from "@/components/auth-store";
+import { useSaved } from "@/components/saved-store";
+import { ApiError, apiBase, apiFetch } from "@/lib/api";
+
+/** A cart change the assistant proposed and is waiting on the person to decide. */
+export type PendingApproval = {
+  action_id: string;
+  preview: {
+    action: string;
+    title: string | null;
+    quantity_before: number;
+    quantity_after: number;
+    historical_price: number | null;
+    price_unknown?: boolean;
+  };
+  expires_at: string;
+};
+
+/** A product found on a live website; it links to the store, not to our catalog. */
+export type WebResult = {
+  title: string;
+  url: string;
+  store: string;
+  image_url: string | null;
+  price: number | null;
+  rating?: number | null;
+  rating_number?: number | null;
+  snippet: string;
+  labels?: string[];
+  remaining_budget?: number | null;
+};
+
+/** A side-by-side comparison of products the shopper asked about. */
+export type Comparison = {
+  status: string;
+  products: Array<{
+    parent_asin: string | null;
+    title: string;
+    store?: string | null;
+    image_url?: string | null;
+    historical_price?: number | null;
+    average_rating?: number | null;
+  }>;
+  rows: Array<{ label: string; values: string[]; best: number | null }>;
+  winners?: Record<string, number>;
+  notes?: string[];
+};
+
+/** A quick-reply button the assistant offers, e.g. "Search our catalog". */
+export type Choice = { label: string; message: string };
+
+export type ApprovalResolution = "approved" | "declined" | "failed" | "lost";
 
 /** A grounded catalog candidate returned by the agent workflow. */
 export type ChatCandidate = {
@@ -117,6 +168,13 @@ export type ChatMessage = {
   budget?: BudgetAssessment | null;
   reviews?: Record<string, ReviewAnalysis>;
   failed?: boolean;
+  webResults?: WebResult[];
+  comparison?: Comparison | null;
+  choices?: Choice[];
+  /** A proposed cart change that still needs a decision. */
+  pending?: PendingApproval | null;
+  /** How a proposed change ended, once it did. */
+  approval?: { pending: PendingApproval; resolution: ApprovalResolution } | null;
 };
 
 export type Conversation = {
@@ -140,6 +198,11 @@ type ChatResponse = {
   reviews: Record<string, ReviewAnalysis>;
   trace: TraceEvent[];
   degraded: string[];
+  pending_approval: PendingApproval | null;
+  web_results?: WebResult[];
+  comparison?: Comparison | null;
+  choices?: Choice[];
+  approval_resolution: ApprovalResolution | null;
 };
 
 type ChatHistoryResponse = {
@@ -154,6 +217,11 @@ type ChatHistoryResponse = {
       recommendation?: Recommendation;
       budget?: BudgetAssessment;
       reviews?: Record<string, ReviewAnalysis>;
+      pending_approval?: PendingApproval;
+      web_results?: WebResult[];
+      comparison?: Comparison;
+      choices?: Choice[];
+      approval?: PendingApproval & { resolution: ApprovalResolution };
     } | null;
   }>;
 };
@@ -170,6 +238,7 @@ type ChatStore = {
   newChat: () => void;
   selectChat: (id: string) => void;
   sendMessage: (text: string) => void;
+  decideApproval: (decision: "approve" | "reject") => void;
 };
 
 const Context = createContext<ChatStore | null>(null);
@@ -195,6 +264,10 @@ function persistable(conversations: Conversation[]) {
         budget,
         reviews,
         failed,
+        pending,
+        approval,
+        webResults,
+        choices,
       }) => ({
         role,
         text,
@@ -207,6 +280,10 @@ function persistable(conversations: Conversation[]) {
         budget,
         reviews,
         failed,
+        pending,
+        approval,
+        webResults,
+        choices,
       }),
     ),
   }));
@@ -215,11 +292,13 @@ function persistable(conversations: Conversation[]) {
 export function ChatStoreProvider({ children }: { children: ReactNode }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
+  const { ready: authReady, user } = useAuth();
+  const { refresh: refreshSaved } = useSaved();
+  const userId = user?.id ?? null;
 
   useEffect(() => {
     mounted.current = true;
@@ -228,22 +307,36 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Each account (and the guest) has its own saved list, so nobody sees another person's chats.
+  // The list is reloaded whenever the signed-in user changes.
+  const owner = userId ?? "guest";
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+
   useEffect(() => {
+    if (!authReady) return;
     const frame = window.requestAnimationFrame(() => {
+      let saved: Conversation[] = [];
       try {
-        const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as Conversation[];
-        if (Array.isArray(saved)) setConversations(saved);
+        const key = `${storageKey}:${owner}`;
+        // The pre-accounts key held guest chats only.
+        const raw = window.localStorage.getItem(key) ?? (owner === "guest" ? window.localStorage.getItem(storageKey) : null);
+        const parsed = JSON.parse(raw ?? "[]") as Conversation[];
+        if (Array.isArray(parsed)) saved = parsed;
       } catch {
         /* Ignore invalid local browser data. */
       }
-      setReady(true);
+      setConversations(saved);
+      setActiveId(null);
+      setError(null);
+      setLoadedOwner(owner);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, []);
+  }, [authReady, owner]);
 
+  const ready = loadedOwner === owner;
   useEffect(() => {
-    if (ready) window.localStorage.setItem(storageKey, JSON.stringify(persistable(conversations)));
-  }, [conversations, ready]);
+    if (ready) window.localStorage.setItem(`${storageKey}:${owner}`, JSON.stringify(persistable(conversations)));
+  }, [conversations, ready, owner]);
 
   const newChat = useCallback(() => {
     setActiveId(null);
@@ -255,10 +348,8 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
     setError(null);
     const conversation = conversations.find((item) => item.id === id);
     if (!conversation?.sessionId || !conversation.messages.some((item) => item.role === "assistant" && !item.trace?.length)) return;
-    void fetch(`${apiBase}/api/chat/${conversation.sessionId}`).then(async (response) => {
-      if (!response.ok) return;
-      const history = (await response.json()) as ChatHistoryResponse;
-      const stored = history.messages.map((item) => ({
+    void apiFetch<ChatHistoryResponse>(`/api/chat/${conversation.sessionId}`).then((history) => {
+      const stored: ChatMessage[] = history.messages.map((item) => ({
         role: item.role,
         text: item.content,
         runId: item.run_id ?? undefined,
@@ -268,7 +359,18 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
         recommendation: item.recommendations?.recommendation ?? null,
         budget: item.recommendations?.budget ?? null,
         reviews: item.recommendations?.reviews ?? {},
+        pending: null,
+        webResults: item.recommendations?.web_results ?? [],
+        comparison: item.recommendations?.comparison ?? null,
+        choices: item.recommendations?.choices ?? [],
+        approval: item.recommendations?.approval
+          ? { pending: item.recommendations.approval, resolution: item.recommendations.approval.resolution }
+          : null,
       }));
+      // Only the newest proposal can still be decided; older ones are history.
+      const last = stored[stored.length - 1];
+      const waiting = history.messages[history.messages.length - 1]?.recommendations?.pending_approval;
+      if (last && waiting && !last.approval) last.pending = waiting;
       if (!mounted.current) return;
       setConversations((current) => current.map((item) => item.id === id ? { ...item, messages: stored } : item));
     }).catch(() => { /* Keep the browser copy if the API is offline. */ });
@@ -308,26 +410,14 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
 
       void (async () => {
         try {
-          const response = await fetch(`${apiBase}/api/chat`, {
+          const data = await apiFetch<ChatResponse>("/api/chat", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: value, session_id: sessionId }),
+            json: { message: value, session_id: sessionId },
           });
-
-          if (!response.ok) {
-            let detail = `The assistant service returned ${response.status}.`;
-            try {
-              const body = (await response.json()) as { detail?: string };
-              if (body.detail) detail = body.detail;
-            } catch {
-              /* Keep the status-based message. */
-            }
-            throw new Error(detail);
-          }
-
-          const data = (await response.json()) as ChatResponse;
           if (!mounted.current) return;
 
+          // Saving from chat changes the saved list the sidebar page reads.
+          if (data.route === "cart" && userId) void refreshSaved();
           appendTo(
             id,
             [
@@ -342,6 +432,10 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
                 recommendation: data.recommendation ?? null,
                 budget: data.budget ?? null,
                 reviews: data.reviews ?? {},
+                pending: data.pending_approval ?? null,
+                webResults: data.web_results ?? [],
+                comparison: data.comparison ?? null,
+                choices: data.choices ?? [],
               },
             ],
             { sessionId: data.session_id },
@@ -360,6 +454,70 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
               failed: true,
             },
           ]);
+        } finally {
+          if (mounted.current) {
+            setSending(false);
+            setPendingId(null);
+          }
+        }
+      })();
+    },
+    [activeId, appendTo, conversations, sending, userId, refreshSaved],
+  );
+
+  const decideApproval = useCallback(
+    (decision: "approve" | "reject") => {
+      const conversation = conversations.find((item) => item.id === activeId);
+      if (!conversation?.sessionId || sending) return;
+      const id = conversation.id;
+      const sessionId = conversation.sessionId;
+      const waiting = conversation.messages.findLast((item) => item.pending)?.pending;
+      if (!waiting) return;
+
+      const settle = (resolution: ApprovalResolution) =>
+        setConversations((current) =>
+          current.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  messages: item.messages.map((message) =>
+                    message.pending?.action_id === waiting.action_id
+                      ? { ...message, pending: null, approval: { pending: waiting, resolution } }
+                      : message,
+                  ),
+                }
+              : item,
+          ),
+        );
+
+      setError(null);
+      setSending(true);
+      setPendingId(id);
+      void (async () => {
+        try {
+          const data = await apiFetch<ChatResponse>(`/api/chat/${sessionId}/approval`, {
+            method: "POST",
+            json: { decision },
+          });
+          if (!mounted.current) return;
+          settle(data.approval_resolution ?? (decision === "approve" ? "approved" : "declined"));
+          appendTo(id, [
+            {
+              role: "assistant",
+              text: data.reply,
+              route: data.route,
+              runId: data.run_id,
+              trace: data.trace ?? [],
+              degraded: data.degraded ?? [],
+            },
+          ]);
+        } catch (reason: unknown) {
+          if (!mounted.current) return;
+          const lost = reason instanceof ApiError && reason.status === 409;
+          const detail = reason instanceof Error && reason.message ? reason.message : "Could not reach the assistant service.";
+          settle(lost ? "lost" : "failed");
+          setError(detail);
+          appendTo(id, [{ role: "assistant", text: detail, failed: true }]);
         } finally {
           if (mounted.current) {
             setSending(false);
@@ -389,6 +547,7 @@ export function ChatStoreProvider({ children }: { children: ReactNode }) {
         newChat,
         selectChat,
         sendMessage,
+        decideApproval,
       }}
     >
       {children}

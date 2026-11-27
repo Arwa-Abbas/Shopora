@@ -69,9 +69,7 @@ def main() -> int:
 
     print("\nSending a one-word test prompt...")
     try:
-        fallbacks = tuple(
-            m.strip() for m in settings.llm_fallback_models.split(",") if m.strip()
-        )
+        fallbacks = tuple(m.strip() for m in settings.llm_fallback_models.split(",") if m.strip())
         provider = GeminiProvider(
             api_key=settings.llm_api_key,
             model=settings.llm_model,

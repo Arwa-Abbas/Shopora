@@ -8,6 +8,7 @@ refresh and traces can be inspected afterwards.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -26,9 +27,7 @@ def new_id() -> str:
 
 
 def get_session(db: Session, session_id: str) -> ChatSession | None:
-    return db.scalars(
-        select(ChatSession).where(ChatSession.id == session_id)
-    ).one_or_none()
+    return db.scalars(select(ChatSession).where(ChatSession.id == session_id)).one_or_none()
 
 
 def ensure_session(
@@ -71,6 +70,9 @@ def add_message(
         candidates=candidates or [],
         trace=(trace or [])[:MAX_STORED_TRACE_EVENTS],
         recommendations=recommendations or {},
+        # The database default is the transaction's start time, which is identical for a user
+        # message and its reply saved in one request; that left their order to a random id.
+        created_at=datetime.now(UTC),
     )
     db.add(message)
     db.flush()
@@ -103,6 +105,36 @@ def conversation_context(
         {"role": message.role, "content": message.content, "route": message.route}
         for message in reversed(recent)
     ]
+
+
+def last_candidates(db: Session, session_id: str) -> list[dict[str, Any]]:
+    """The products shown in the most recent assistant turn that showed any.
+
+    "Add the second one" is resolved against this list, so it is exactly what the user saw,
+    in the order they saw it.
+    """
+    message = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id, ChatMessage.role == "assistant")
+        .where(ChatMessage.candidates != [])
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(1)
+    ).one_or_none()
+    return list(message.candidates) if message is not None else []
+
+
+def latest_pending_approval(db: Session, session_id: str) -> ChatMessage | None:
+    """The newest assistant message still waiting on an approval decision, if any."""
+    messages = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == session_id, ChatMessage.role == "assistant")
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(5)
+    ).all()
+    for message in messages:
+        if (message.recommendations or {}).get("pending_approval"):
+            return message
+    return None
 
 
 def load_session_with_messages(db: Session, session_id: str) -> ChatSession | None:

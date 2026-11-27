@@ -23,11 +23,12 @@ and where prompts and skills live. Keep it in sync with `agentic/` as code is wr
 | --- | --- | --- | --- |
 | **Router / Planner** | message + mission + memory → normalized intent, constraints, selected agents | structured LLM parsing; asks a clarifying question when material info is missing | — |
 | **Catalog** | filters/query → grounded candidate IDs + scores | `search_products`, `get_product_details`, semantic lookup | `fashion-product-search` |
-| **Discovery** (optional, live) | explicit current-market request → external offers with source/timestamp | authorized provider/API only; kept separate from historical catalog | — |
+| **Discovery** (live web) | shopper chose the web → store cards with links, price and rating when shown | `ddgs` metasearch; results are untrusted data; then Budget and Recommendation run on them | — |
 | **Budget** | candidate prices + currency + budget → eligibility flags, gaps | deterministic calculator; historical-price caveats | `budget-optimization` |
 | **Review Intelligence** | candidate IDs → themes, cautions, count/quality | `get_product_reviews`, `get_rating_summary`; no invented reviews | `review-analysis` |
 | **Recommendation** | candidates + preferences + scores → top-k ranking + explanations | deterministic scoring; hard constraints win over soft scores | `personalized-recommendation` |
 | **Comparison** | selected product IDs → attribute matrix + trade-offs | catalog facts + review summaries; missing fields shown as unknown | `product-comparison` |
+| **Memory** | "I wear size M" / "forget my sizes" → stored or removed preference | deterministic rules, whitelisted keys; a request is never stored | — |
 | **Cart** | pending command → user approval → validated mutation | interrupt before write; backend authorization + idempotent service | `cart-management` |
 | **Response** | state + evidence → structured UI payload + natural-language answer | no unsupported claims or claims of live prices | — |
 | **Visual Search** (last, optional) | uploaded photo → image embeddings → similar candidates | depends on image availability/quality; after all core phases | — |
@@ -141,3 +142,60 @@ a recommendation instead of re-running the agents. On the `recommend` route the
 API returns the *ranked* candidates — including when the ranking rejected
 everything, with `recommendation.excluded` carrying the reasons — so the list the
 user sees always matches the explanation that justifies it.
+
+## Phase 8 implementation status (Cart agent and approval)
+
+```text
+router -> cart_prepare -> (pending change?) -> cart_approval [interrupt] -> response -> END
+                      \-> response                       (view / question / refusal)
+```
+
+- **`cart_prepare`** (`agentic/agents/cart_agent.py`) parses the request with deterministic rules
+  (`cart_rules.py`), resolves "the second one" against the list the user was actually shown, and
+  records a *pending* change. It never applies anything. An ambiguous or out-of-range reference
+  becomes a question. There is no LLM in this agent.
+- **`cart_approval`** calls `interrupt` first and does nothing before it (LangGraph re-runs an
+  interrupted node from its first line). On resume it commits only for an explicit `approve`;
+  anything else cancels.
+- **Anonymous sessions** have no cart tools bound, so the agent can only say to sign in.
+- **Resume** is `resume_turn(...)`, reached through `POST /api/chat/{session_id}/approval`. It
+  rebuilds the graph with the current request's database session and continues the same run.
+- **Memory** reaches the graph as `state["preferences"]`: the router fills a missing budget or
+  rating floor from it, and the ranking reads `categories`, `stores` and `avoid`.
+- **Trace** gains `approval_requested` (status `pending`) and `approval_resolved`. A paused run
+  emits no `run_completed`, because it has not completed.
+
+
+
+## The complete flow (current)
+
+```text
+router ─ search ───────► catalog ─► response                     (source = catalog)
+       ├ ask_source ────► response   (asks: catalog or live web?)
+       ├ recommend ─────► catalog ─► budget ─┐
+       │                          └► review ─┴► recommendation ─► response
+       ├ web ───────────► web_discovery ─► budget ─► recommendation ─► response
+       ├ compare ───────► compare ─► response
+       ├ remember ──────► memory ─► response
+       ├ cart ──────────► cart_prepare ─► cart_approval [interrupt] ─► response
+       └ smalltalk / clarify ───────────► response
+```
+
+The Router activates only the agents a message needs. Budget and Review run in parallel and
+join at Recommendation. On the web route the Review agent is replaced by the snippet rating
+(ADR-028).
+
+- **Router:** Gemini returns a structured decision, validated and sanity-checked; the rule-based
+  classifier is the fallback, and any repair is recorded as `degraded`. Rules always decide the
+  memory route (ADR-027) and the cart follow-up case.
+- **Compare** (`compare_agent.py`): subjects are the products shown last turn (by position, "all",
+  "these") or names in the message. It reads reviews with the same analysis the Review agent
+  uses and returns rows, winners and notes (ADR-025).
+- **Memory** (`memory_agent.py`, `memory_rules.py`): stores or forgets whitelisted preferences
+  and tells the shopper what it saved. Stored budget and rating defaults feed the Router on later
+  turns; an explicit limit always wins.
+- **Discovery** (`web_agent.py`): the shopper picks catalog or live web. Results become
+  catalog-shaped candidates (`web:<hash>`), so Budget and Ranking apply unchanged.
+- **Tools:** the Catalog and Review agents use the MCP tool layer (ADR-026); the trace records
+  `via: mcp`.
+

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from agentic.agents.cart_agent import cart_reply
 from agentic.models.base import LLMError
 from agentic.observability.trace import NodeTrace
 from agentic.prompts.loader import load_prompt
@@ -21,13 +22,9 @@ from agentic.workflows.state import ShoppingState
 NODE = "response"
 AGENT = "ResponseAgent"
 
-HISTORICAL_PRICE_NOTE = (
-    "Prices come from the Amazon Reviews 2023 dataset and are historical, not live offers."
-)
-
 CLARIFY_REPLY = (
     "I can search a local Amazon Fashion catalog for you. Tell me what you are looking for "
-    "and any limits that matter, for example \"running shoes under $60 with good reviews\"."
+    'and any limits that matter, for example "running shoes under $60 with good reviews".'
 )
 SMALLTALK_REPLY = (
     "I am Shopora, a shopping assistant for a local Amazon Fashion catalog. I can search for "
@@ -42,10 +39,6 @@ RECOMMEND_EMPTY_REPLY = (
     "I could not rank anything for that. Nothing in the catalog satisfied every "
     "requirement, so there is no shortlist to justify. Relaxing the budget or the "
     "rating filter would widen it."
-)
-CART_REPLY = (
-    "Cart changes are not enabled yet. When they are, I will always show you exactly what "
-    "will be added and wait for your confirmation before changing anything."
 )
 
 
@@ -87,6 +80,11 @@ def _fact_sheet(state: ShoppingState) -> str:
     return json.dumps(facts, ensure_ascii=False, indent=2)
 
 
+def _clip(title: Any, limit: int = 90) -> str:
+    text = " ".join(str(title).split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def _template_search_reply(state: ShoppingState) -> str:
     candidates = state.get("candidates", []) or []
     constraints = state.get("constraints", {}) or {}
@@ -103,13 +101,11 @@ def _template_search_reply(state: ShoppingState) -> str:
 
     total = state.get("candidate_total", len(candidates))
     lead = f'Found {total:,} matches for "{query}"; here are the top {len(candidates)}.'
-    highlights = "; ".join(
-        f"{c.get('title', 'Untitled')} at {_price_text(c)} ({_rating_text(c)})"
+    lines = "\n".join(
+        f"- **{_clip(c.get('title', 'Untitled'))}** — {_price_text(c)} ({_rating_text(c)})"
         for c in candidates[:3]
     )
-    has_price = any(isinstance(c.get("historical_price"), int | float) for c in candidates)
-    note = f" {HISTORICAL_PRICE_NOTE}" if has_price else ""
-    return f"{lead} {highlights}.{note}"
+    return f"{lead}\n\n{lines}"
 
 
 def _recommendation_reply(state: ShoppingState) -> str:
@@ -125,16 +121,140 @@ def _recommendation_reply(state: ShoppingState) -> str:
     return RECOMMEND_EMPTY_REPLY
 
 
+def _ask_source_reply(state: ShoppingState) -> str:
+    query = _clip(state.get("search_query") or state.get("message") or "that", 60)
+    return f"Where should I search for **{query}**?"
+
+
+def _web_reply(state: ShoppingState) -> str:
+    query = _clip(state.get("search_query") or state.get("message") or "that", 60)
+    status = state.get("web_status")
+    if status == "unavailable":
+        return (
+            "Live web search isn't available on this server right now "
+            "(it needs the `ddgs` package). I can search the catalog instead."
+        )
+    if status == "failed":
+        return (
+            "I couldn't reach web search just now. Try again in a moment, "
+            "or ask me to search the catalog."
+        )
+    ranked = state.get("ranked_candidates") or []
+    recommendations = state.get("recommendations") or {}
+    excluded = recommendations.get("excluded") or []
+    constraints = state.get("constraints") or {}
+    if not ranked:
+        if excluded:
+            return (
+                f"I found web results for **{query}**, but none fit your limits "
+                f"({_limits(constraints)}). Try a higher budget, or search the catalog."
+            )
+        return (
+            f"The web search for **{query}** returned nothing I could use. "
+            "Try different words, or search the catalog."
+        )
+    stores = list(dict.fromkeys(item["store"] for item in ranked))[:4]
+    rated = sum(1 for item in ranked if item.get("average_rating") is not None)
+    priced = sum(1 for item in ranked if item.get("historical_price") is not None)
+    lines = [
+        f"I searched the web for **{query}** and ranked {len(ranked)} options "
+        f"from {', '.join(stores)}.",
+        f"- {priced} show a price and {rated} show a star rating in their search listing; "
+        "the rest are marked so you can check the store.",
+    ]
+    if excluded:
+        lines.append(
+            f"- {len(excluded)} more were left out for not fitting {_limits(constraints)}."
+        )
+    lines.append(
+        "\nOpen a card to see it on the store's own site. Ratings and prices are read from "
+        "search snippets and no review text was read, so confirm on the page before you buy."
+    )
+    return "\n".join(lines)
+
+
+def _limits(constraints: dict[str, Any]) -> str:
+    parts = []
+    if constraints.get("max_price") is not None:
+        parts.append(f"under ${constraints['max_price']:,.0f}")
+    if constraints.get("min_price") is not None:
+        parts.append(f"over ${constraints['min_price']:,.0f}")
+    if constraints.get("min_rating") is not None:
+        parts.append(f"rated {constraints['min_rating']}+ stars")
+    return " and ".join(parts) or "your requirements"
+
+
+def _comparison_reply(state: ShoppingState) -> str:
+    comparison = state.get("comparison") or {}
+    status = comparison.get("status")
+    if status == "ok":
+        products = comparison.get("products", [])
+        lines = [f"Here is a side-by-side of {len(products)} products."]
+        winners = comparison.get("winners", {})
+        labels = {
+            "cheapest": "Lowest price",
+            "highest_rated": "Highest rating",
+            "best_reviews": "Best review quality",
+        }
+        for key, label in labels.items():
+            if key in winners:
+                lines.append(f"- {label}: **{products[winners[key]]['title']}**")
+        lines.extend(f"- {note}" for note in comparison.get("notes", []))
+        if len(lines) == 1:
+            lines.append("- No product clearly wins on price, rating or reviews.")
+        return "\n".join(lines)
+    if status == "index_out_of_range":
+        shown = comparison.get("shown", 0)
+        return f"I only showed {shown} products last time. Pick from those positions to compare."
+    if status == "need_two":
+        return "I need at least two products to compare. Name two, or say which of the results."
+    if status == "unavailable":
+        return "I could not look those products up just now. Try again in a moment."
+    return COMPARE_REPLY
+
+
+def _memory_reply(state: ShoppingState) -> str:
+    outcome = state.get("memory_outcome") or {}
+    status = outcome.get("status")
+    if status == "sign_in":
+        return "Sign in and I can remember that for you. Preferences are saved to your account."
+    if status in {"saved", "forgot"}:
+        lines = []
+        saved = outcome.get("saved", [])
+        if saved:
+            lines.append("Got it, I saved this to your profile:")
+            lines.extend(f"- {item['summary']}" for item in saved)
+        forgotten = outcome.get("forgotten", [])
+        if forgotten:
+            lines.append("Done, I " + "; ".join(forgotten) + ".")
+        keys = {item["key"] for item in saved}
+        if keys & {"max_price", "min_rating"}:
+            lines.append(
+                "Your budget and rating defaults apply to future searches unless you say otherwise."
+            )
+        lines.append("You can review or change everything on the Memory page.")
+        return "\n".join(lines)
+    if status == "refused":
+        return "I could not save that: " + "; ".join(outcome.get("refused", []))
+    return "Tell me what to remember, for example: I wear size M, or my budget is usually $80."
+
+
 def _deterministic_reply(state: ShoppingState) -> str:
     route = state.get("route", "clarify")
+    if route == "ask_source":
+        return _ask_source_reply(state)
+    if route == "web":
+        return _web_reply(state)
     if route == "recommend":
         return _recommendation_reply(state)
     if route == "search":
         return _template_search_reply(state)
     if route == "compare":
-        return COMPARE_REPLY
+        return _comparison_reply(state)
+    if route == "remember":
+        return _memory_reply(state)
     if route == "cart":
-        return CART_REPLY
+        return cart_reply(state.get("cart_outcome"))
     if route == "smalltalk":
         return SMALLTALK_REPLY
     return CLARIFY_REPLY
@@ -154,9 +274,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         # owns the score components behind it. Nothing further to generate.
         return {
             "reply": reply,
-            "trace": trace.finish(
-                message="passed through the grounded recommendation explanation"
-            ),
+            "trace": trace.finish(message="passed through the grounded recommendation explanation"),
             "degraded": [],
         }
 

@@ -8,6 +8,8 @@ const toolLabels: Record<string, string> = {
   fetch_product: "product lookup",
   get_product_reviews: "review lookup",
   get_rating_summary: "rating summary",
+  search_web: "live web search",
+  cart_request_parsed: "cart request reading",
 };
 
 /** Human-readable label for one trace event, built only from what the backend sent. */
@@ -34,7 +36,11 @@ export function describeTraceEvent(event: TraceEvent): string {
             ? " (model output repaired)"
             : source === "rules"
               ? " (deterministic rules)"
-              : "";
+              : source === "ask_source"
+                ? " (asked catalog or web)"
+                : source === "cart_followup"
+                  ? " (answer to a cart question)"
+                  : "";
       return `Routed to ${route}${how}`;
     }
     case "node_started":
@@ -167,7 +173,7 @@ export function AgentTrace() {
 
   return (
     <div className="trace-stream" aria-live="polite">
-      {runs.map(({ message, prompt }, runIndex) => <section className="trace-run" key={message.runId ?? runIndex}>
+      {runs.map(({ message, prompt }, runIndex) => <section className="trace-run" key={`${message.runId ?? "run"}-${runIndex}`}>
         <div className="trace-run-heading"><span>TURN {runIndex + 1}</span><strong title={prompt}>{prompt}</strong><small>{message.route ?? "assistant"}</small><AgentChain trace={message.trace ?? []} /></div>
         {message.degraded && message.degraded.length > 0 && <p className="trace-degraded">Fallback: {message.degraded.join(", ").replace(/_/g, " ")}</p>}
         {message.trace?.map((event, index) => <article className={`trace-event ${event.status}`} key={`${event.timestamp}-${index}`}>

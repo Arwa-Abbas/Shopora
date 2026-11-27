@@ -45,8 +45,7 @@ class PromptSpec(BaseModel):
         unknown = sorted(set(value) - set(TOOL_NAMES))
         if unknown:
             raise ValueError(
-                f"unknown tool(s) {', '.join(unknown)}; "
-                f"allowed: {', '.join(TOOL_NAMES)}"
+                f"unknown tool(s) {', '.join(unknown)}; allowed: {', '.join(TOOL_NAMES)}"
             )
         return value
 
