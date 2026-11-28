@@ -482,4 +482,4 @@ The account tools need `SHOPORA_MCP_TOKEN` set to a token from `POST /api/auth/l
 
 ## Authors
 
-Arwa Abbas (23K-0721) and Batool Kazmi (23K-0672) — Agentic AI course project, Fall 2026.
+Arwa Abbas and Batool Kazmi 
