@@ -31,7 +31,6 @@ and where prompts and skills live. Keep it in sync with `agentic/` as code is wr
 | **Comparison** | selected product IDs → attribute matrix + trade-offs | catalog facts + review summaries; missing fields shown as unknown | `product-comparison` |
 | **Cart** | pending command → user approval → validated mutation | interrupt before write; backend authorization + idempotent service | `cart-management` |
 | **Response** | state + evidence → structured UI payload + natural-language answer | no unsupported claims or claims of live prices | — |
-| **Visual Search** (last, optional) | uploaded photo → image embeddings → similar candidates | depends on image availability/quality; after all core phases | — |
 
 ## Shared state (`ShoppingState`)
 

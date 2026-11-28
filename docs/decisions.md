@@ -58,9 +58,8 @@ a logged-in user's explicit confirmation. No checkout/payments in scope.
 registry, rather than injecting every instruction into every model call. Runtime wiring
 (prompt, tools, schema) lives in versioned prompt JSON separate from the human-readable skill.
 
-## ADR-012 — Fashion-first scope; voice excluded; visual search last
-**Status:** accepted. The MVP specializes in fashion products. Voice is out of scope. Image /
-visual similarity search is optional and only attempted after all core text phases pass.
+## ADR-012 — Fashion-first scope
+**Status:** accepted. The MVP specializes in fashion products.
 
 ## ADR-013 — Reviews store a non-null `parent_asin`; orphans are reported, not reattached
 **Status:** accepted (deviation from the blueprint's nullable-FK suggestion). Reviews require a

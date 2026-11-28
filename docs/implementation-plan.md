@@ -211,7 +211,3 @@ product pages themselves (for example their structured data) would fix that and 
       `docs/evaluation/results.md`.
 - [ ] Freeze dependencies. The demo script is `docs/demo-script.md`.
 - Docker packaging is out of scope.
-
-## Phase 11 - optional visual search
-
-Only after the text system passes acceptance criteria, evaluate image coverage and add CLIP-like retrieval if useful.
