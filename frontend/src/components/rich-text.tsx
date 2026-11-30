@@ -8,9 +8,70 @@ import type { ReactNode } from "react";
 function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return <em key={index}>{part.slice(1, -1)}</em>;
-    return part;
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) return part.slice(1, -1);
+    return part.replace(/[*_`]/g, "");
   });
+}
+
+function stripCardDetails(line: string): string {
+  const trimmed = line.trim();
+  const markdownItem = trimmed.match(/^([-•]|\d+\.)\s*(.*)$/);
+  const value = markdownItem ? markdownItem[2] : trimmed;
+  const boldTitle = value.match(/^\*\*([^*]+)\*\*/);
+  if (boldTitle) {
+    const tail = value.slice(boldTitle[0].length).trim();
+    if (/^(?:—|–|-)\s*(?:[$€£]|price|rating|unrated)/i.test(tail)) {
+      return `**${boldTitle[1]}**`;
+    }
+  }
+  return value
+    .replace(/\s+[—–-]\s+\$[\d,.]+(?:\s*\([^)]*\))?/g, "")
+    .replace(/\s*\(\s*(?:unrated|[^)]*(?:\/5|ratings?|stars?)[^)]*)\)\s*/gi, "");
+}
+
+function stripRawJson(text: string): string {
+  const trimmed = text.trim();
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}"))
+    || (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      JSON.parse(trimmed);
+      return "I found the requested results.";
+    } catch {
+      // It is not valid JSON; continue cleaning as ordinary text.
+    }
+  }
+  return text
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/(?:^|\n)\s*[{[][\s\S]*?(?:[}\]](?:\n|$))/g, "\n");
+}
+
+function cleanAssistantText(text: string): string {
+  const withoutJson = stripRawJson(text);
+  const cleaned = withoutJson
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      if (/^#{1,6}\s*/.test(trimmed)) return trimmed.replace(/^#{1,6}\s*/, "");
+      if (/^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?$/.test(trimmed)) return "";
+      if (trimmed.includes("|")) {
+        return trimmed
+          .replace(/^\||\|$/g, "")
+          .split("|")
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .join(" — ");
+      }
+      if (/prices?\s+(?:are|come from)|historical (?:dataset )?(?:prices?|values?)|not live offers|live pricing|live prices/i.test(trimmed)) {
+        return "";
+      }
+      return stripCardDetails(line);
+    })
+    .filter((line) => line.trim() !== "")
+    .join("\n");
+  return cleaned.trim() || "I found the requested results.";
 }
 
 function lines(block: string[]): ReactNode[] {
@@ -18,7 +79,7 @@ function lines(block: string[]): ReactNode[] {
 }
 
 export function RichText({ text }: { text: string }) {
-  const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/);
+  const blocks = cleanAssistantText(text).split(/\n{2,}/);
   return (
     <div className="rich-text">
       {blocks.map((block, blockIndex) => {
