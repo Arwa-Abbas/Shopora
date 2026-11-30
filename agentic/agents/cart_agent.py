@@ -19,6 +19,7 @@ validated, the rules are the fallback, and nothing it says can skip the approval
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from langgraph.types import interrupt
@@ -31,6 +32,7 @@ from agentic.prompts.loader import load_prompt
 from agentic.tools.cart_tools import CartToolError
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.state import ShoppingState
+from backend.app.services.catalog import find_title_match
 
 PREPARE_NODE = "cart_prepare"
 APPROVE_NODE = "cart_approval"
@@ -259,8 +261,13 @@ def cart_reply(outcome: dict[str, Any] | None) -> str:
             ),
             "not_saved": "That product is not in your saved items.",
             "empty_saved": "You have no saved items yet.",
+            "not_found": (
+                f"I could not find {outcome.get('name', 'that named product')} in the catalog."
+            ),
         }
         text = reasons.get(outcome.get("reason", ""), "Which product do you mean?")
+        if outcome.get("reason") == "not_found":
+            return text
         return f"{text}\n\n{_numbered(options)}".strip()
     if kind == "awaiting_approval":
         preview = outcome.get("preview") or {}
@@ -284,6 +291,15 @@ def cart_reply(outcome: dict[str, Any] | None) -> str:
         "I could not work out what to do with your cart. "
         "Try *show my cart* or *save the first one*."
     )
+
+
+def _named_product_text(message: str) -> str | None:
+    """Extract a literal product name from an add-name command."""
+    text = re.sub(r"^\s*(?:please\s+)?(?:add|put)\b", "", message.strip(), flags=re.I)
+    text = re.sub(r"\b(?:to|in)\s+(?:my\s+)?cart\b", "", text, flags=re.I)
+    text = re.sub(r"\b(?:the|a|an)\b", "", text, flags=re.I)
+    text = " ".join(text.split()).strip(" .,!?'\"")
+    return text if len(text) >= 3 else None
 
 
 def _saved_turn(
@@ -415,15 +431,35 @@ def prepare(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
             outcome = {"kind": "needs_target", "reason": "one_at_a_time", "options": options}
             return done(outcome, "several items named; cart changes are approved one at a time")
         if request.action == "add":
-            product, how = cart_rules.resolve_product(request, candidates)
-            if product is None:
-                outcome = {
-                    "kind": "needs_target",
-                    "reason": how,
-                    "options": [c.get("title") or c.get("parent_asin") for c in candidates],
-                }
-                return done(outcome, f"could not resolve a product ({how})")
-            asin = product["parent_asin"]
+            named = (
+                _named_product_text(message)
+                if not request.asin and request.index is None
+                else None
+            )
+            if named:
+                match = find_title_match(named, candidates)
+                if match is None:
+                    rows, _ = deps.search_catalog(named, {}, 10)
+                    match = find_title_match(named, rows)
+                if match is None:
+                    outcome = {
+                        "kind": "needs_target",
+                        "reason": "not_found",
+                        "name": named,
+                        "options": [],
+                    }
+                    return done(outcome, f"product not found: {named}")
+                asin = match["parent_asin"]
+            else:
+                product, how = cart_rules.resolve_product(request, candidates)
+                if product is None:
+                    outcome = {
+                        "kind": "needs_target",
+                        "reason": how,
+                        "options": [c.get("title") or c.get("parent_asin") for c in candidates],
+                    }
+                    return done(outcome, f"could not resolve a product ({how})")
+                asin = product["parent_asin"]
         elif request.action == "remove":
             cart = deps.cart.view(user_id)
             line, how = cart_rules.resolve_cart_line(

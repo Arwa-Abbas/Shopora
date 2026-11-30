@@ -82,6 +82,43 @@ def test_compare_by_name_uses_catalog_search():
     assert out["comparison"]["source"] == "named"
 
 
+def test_unknown_named_products_report_not_found() -> None:
+    def catalog(query: str, constraints: dict, limit: int):
+        return [SHOWN[0]], 1
+
+    out = compare_agent.run(
+        _state("compare Nike Air Max 9000 vs Adidas Ultraboost"),
+        _deps(catalog),
+    )
+    assert out["comparison"]["status"] == "not_found"
+    assert "Nike Air Max 9000" in out["comparison"]["names_text"]
+    assert "Adidas Ultraboost" in out["comparison"]["names_text"]
+
+
+def test_partial_named_product_matches_title() -> None:
+    def catalog(query: str, constraints: dict, limit: int):
+        if "cheap" in query.lower():
+            return [SHOWN[0]], 1
+        return [SHOWN[1]], 1
+
+    out = compare_agent.run(
+        _state("compare Cheap vs Pricey Tee"),
+        _deps(catalog),
+    )
+    assert out["comparison"]["status"] == "ok"
+
+
+def test_named_lookup_catalog_down_is_unavailable() -> None:
+    def catalog(query: str, constraints: dict, limit: int):
+        raise RuntimeError("database down")
+
+    out = compare_agent.run(
+        _state("compare Cheap Tee vs Pricey Tee"),
+        _deps(catalog),
+    )
+    assert out["comparison"]["status"] == "unavailable"
+
+
 def test_comparison_runs_through_the_graph_without_catalog_search():
     calls: list[str] = []
 

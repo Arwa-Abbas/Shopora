@@ -335,6 +335,19 @@ def test_an_unknown_product_id_is_refused_by_the_catalog_not_trusted(cart, saver
     assert "not in the catalog" in state["reply"]
 
 
+def test_an_unknown_named_product_is_not_added(cart, saver) -> None:
+    state = _turn(cart, saver, "add the Zorbonix jacket to my cart")
+    assert not state.get("pending_approval")
+    assert "Zorbonix jacket" in state["reply"]
+    assert "could not find" in state["reply"].lower()
+    assert cart.actions == {}
+
+
+def test_partial_named_product_matches_title_before_adding(cart, saver) -> None:
+    paused = _turn(cart, saver, "add Trail runner to my cart")
+    assert paused["pending_approval"]["preview"]["parent_asin"] == "B000000001"
+
+
 def test_removal_resolves_against_the_cart_not_the_search_list(cart, saver) -> None:
     cart.quantities = {"B000000001": 1, "B000000002": 3}
     paused = _turn(cart, saver, "remove the second from my cart", shown=[])

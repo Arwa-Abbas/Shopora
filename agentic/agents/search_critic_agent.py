@@ -75,6 +75,9 @@ def run(state: ShoppingState) -> dict[str, Any]:
     )
 
     update: dict[str, Any] = {"search_retry": False, "search_last_found": found}
+    if found == 0:
+        update["trace"] = trace.finish(message="no catalog results; not retrying")
+        return update
     if found >= MIN_RESULTS:
         update["trace"] = trace.finish(message="results are good enough")
         return update
@@ -114,6 +117,8 @@ def run(state: ShoppingState) -> dict[str, Any]:
 def needs_critique(state: ShoppingState) -> bool:
     """Whether the critic should run for this catalog result."""
     found = len(state.get("candidates", []) or [])
+    if found == 0:
+        return False
     if found >= MIN_RESULTS:
         return False
     if "catalog_unavailable" in (state.get("degraded") or []):

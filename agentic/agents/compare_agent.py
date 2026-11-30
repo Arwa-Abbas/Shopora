@@ -26,6 +26,7 @@ from agentic.analysis.reviews import analyze_reviews
 from agentic.observability.trace import NodeTrace
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.state import ShoppingState
+from backend.app.services.catalog import find_title_match
 
 NODE = "compare"
 AGENT = "ComparisonAgent"
@@ -81,13 +82,19 @@ def _from_previous(
     return [], "no_match"
 
 
-def _from_names(message: str, deps: AgentDeps) -> list[dict[str, Any]]:
+def _from_names(
+    message: str, deps: AgentDeps
+) -> tuple[list[dict[str, Any]], list[str]]:
     found: list[dict[str, Any]] = []
+    not_found: list[str] = []
     for name in _named_parts(message)[:MAX_COMPARE]:
-        rows, _ = deps.search_catalog(name, {}, 1)
-        if rows and rows[0] not in found:
-            found.append(rows[0])
-    return found
+        rows, _ = deps.search_catalog(name, {}, 10)
+        match = find_title_match(name, rows)
+        if match and match not in found:
+            found.append(match)
+        else:
+            not_found.append(name)
+    return found, not_found
 
 
 def _theme_names(analysis: dict[str, Any], polarity: str) -> list[str]:
@@ -241,8 +248,18 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     if not products and how != "index_out_of_range" and len(_named_parts(message)) >= 2:
         trace.add("tool_called", data={"tool": "search_catalog", "names": _named_parts(message)})
         try:
-            products = _from_names(message, deps)
+            products, not_found = _from_names(message, deps)
             how = "named"
+            if not_found:
+                names = ", ".join(not_found)
+                return {
+                    "comparison": {
+                        "status": "not_found",
+                        "names": not_found,
+                        "names_text": names,
+                    },
+                    "trace": trace.finish(message=f"named products not found: {names}"),
+                }
         except Exception as exc:  # noqa: BLE001 - tool boundary must not kill the turn
             trace.add(
                 "tool_failed",

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from agentic.agents.search_critic_agent import MAX_RETRIES, plan_relaxation
+from agentic.agents.search_critic_agent import plan_relaxation
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.shopping import run_turn
 
@@ -49,9 +49,19 @@ def test_plan_relaxation_lowers_a_rating_floor_only_to_the_limit() -> None:
 
 
 def test_poor_results_trigger_a_looser_retry_and_the_reply_says_so() -> None:
-    deps, seen = _deps(needs_words=1)
+    seen = []
+
+    def search(query, constraints, limit):
+        seen.append((query, dict(constraints)))
+        if len(seen) == 1:
+            items = [_item(1)]
+        else:
+            items = [_item(i) for i in range(4)]
+        return items, len(items)
+
+    deps = AgentDeps(search_catalog=search, provider=None, max_results=8)
     state = run_turn(deps, message="show me pastel summer dress under $50", session_id="c1")
-    assert len(seen) > 1 and seen[-1][0] == "dress"
+    assert len(seen) > 1 and seen[-1][0] == "summer dress"
     assert state["search_query"] == "pastel summer dress"  # the request itself is untouched
     assert all(c.get("max_price") == seen[0][1].get("max_price") for _, c in seen)
     assert state["candidates"] and state["search_relaxations"]
@@ -70,9 +80,9 @@ def test_good_results_are_not_retried() -> None:
 
 
 def test_retries_are_bounded_and_failure_is_reported_honestly() -> None:
-    deps, seen = _deps(needs_words=0)  # never finds anything
+    deps, seen = _deps(needs_words=0, found=0)
     state = run_turn(deps, message="show me very long pastel summer maxi dress", session_id="c3")
-    assert len(seen) == MAX_RETRIES + 1
+    assert len(seen) == 1
     assert state["candidates"] == []
 
 

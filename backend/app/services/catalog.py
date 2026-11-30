@@ -151,3 +151,32 @@ def get_catalog_filters(db: Session) -> dict:
 
 def total_pages(total: int, page_size: int) -> int:
     return ceil(total / page_size) if total else 0
+
+
+def title_match_score(name: str, title: str) -> float:
+    """Lexically match a shopper-named product to a catalog title."""
+    wanted = " ".join(str(name or "").lower().split())
+    actual = " ".join(str(title or "").lower().split())
+    if not wanted or not actual:
+        return 0.0
+    if actual == wanted:
+        return 1.0
+    if wanted in actual:
+        return 1.0
+    wanted_tokens = [token.strip(".,;:-") for token in wanted.split() if len(token) >= 2]
+    actual_tokens = set(actual.replace("-", " ").split())
+    if not wanted_tokens:
+        return 0.0
+    hits = sum(1 for token in wanted_tokens if token in actual or token in actual_tokens)
+    coverage = hits / len(wanted_tokens)
+    return coverage if coverage == 1.0 else coverage * 0.5
+
+
+def find_title_match(name: str, candidates: list[dict]) -> dict | None:
+    """Return a candidate only when its title defensibly matches the name."""
+    matches = [
+        (title_match_score(name, str(candidate.get("title") or "")), candidate)
+        for candidate in candidates
+    ]
+    matches = [(score, candidate) for score, candidate in matches if score >= 0.8]
+    return max(matches, key=lambda item: item[0])[1] if matches else None

@@ -209,6 +209,9 @@ def _comparison_reply(state: ShoppingState) -> str:
         return f"I only showed {shown} products last time. Pick from those positions to compare."
     if status == "need_two":
         return "I need at least two products to compare. Name two, or say which of the results."
+    if status == "not_found":
+        names = comparison.get("names_text") or ", ".join(comparison.get("names", []))
+        return f"I could not find {names or 'that named product'} in the catalog."
     if status == "unavailable":
         return "I could not look those products up just now. Try again in a moment."
     return COMPARE_REPLY

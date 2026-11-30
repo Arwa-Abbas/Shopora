@@ -6,7 +6,13 @@ from sqlalchemy.dialects import postgresql
 
 from backend.app.api import catalog as catalog_api
 from backend.app.db.models import Product, ProductImage
-from backend.app.services.catalog import CatalogSearch, build_catalog_statement, total_pages
+from backend.app.services.catalog import (
+    CatalogSearch,
+    build_catalog_statement,
+    find_title_match,
+    title_match_score,
+    total_pages,
+)
 
 
 def _demo_product() -> Product:
@@ -105,6 +111,18 @@ def test_catalog_rejects_inverted_price_range() -> None:
         )
     assert error.value.status_code == 422
     assert error.value.detail == "min_price cannot exceed max_price"
+
+
+def test_named_title_match_accepts_partial_name_but_rejects_unknown_name() -> None:
+    product = {"parent_asin": "A1", "title": "Nike Air Max 9000 Running Shoe"}
+    assert title_match_score("Nike Air Max 9000", product["title"]) >= 0.8
+    assert find_title_match("Nike Air Max 9000", [product]) == product
+    assert find_title_match("Zorbonix jacket", [product]) is None
+
+
+def test_named_title_match_never_accepts_an_unrelated_top_hit() -> None:
+    candidate = {"parent_asin": "A1", "title": "Adidas Ultraboost"}
+    assert find_title_match("Nike Air Max 9000", [candidate]) is None
 
 
 def test_catalog_missing_product_returns_404(monkeypatch) -> None:
