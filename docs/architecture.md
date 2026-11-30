@@ -21,7 +21,7 @@ LangGraph agentic package  -> Router -> Catalog/Discovery -> Budget + Review
       v
 Backend MCP server         -> same service layer as REST (no duplicated business logic)
       ^
-      | checkpointer + history + trace events (SSE to the UI)
+      | checkpointer + history + trace events (returned with chat reply; SSE unverified)
 
 Offline pipeline: raw JSONL -> validate/normalize -> PostgreSQL -> embeddings/indexes
 ```
@@ -69,11 +69,20 @@ Current endpoints:
   pgvector; the route returns 503 when the vector index is not configured).
 
 - `POST /api/chat` — run one conversational turn through the agent graph; returns the reply,
-  grounded candidates, the route taken, and the full trace for that run.
+  grounded candidates, recommendations, route, choices and trace events for that run.
 - `GET /api/chat/{session_id}` — the stored turns of one conversation.
-
-Missions, recommendations, comparisons, cart, preferences, and the SSE trace stream arrive in
-later phases (see `docs/implementation-plan.md`).
+- `POST /api/chat/{session_id}/approval` — approve or reject an approval-gated cart change.
+- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` — preview
+  account registration, bearer sign-in and current-account lookup.
+- `GET /api/memory`, `PUT/DELETE /api/memory/{key}` — list, set and forget signed-in
+  preferences.
+- `GET /api/cart`; `POST /api/cart/actions`; `GET /api/cart/actions/{action_id}`;
+  `POST /api/cart/actions/{action_id}/confirm|cancel` — view and approval-gate cart operations.
+- `GET /api/saved`, `PUT/DELETE /api/saved/{parent_asin}` — saved-item bookmarks.
+- `GET/POST /api/missions`, `GET/PATCH/DELETE /api/missions/{mission_id}` — create and maintain
+  shopping missions.
+- MCP is exposed by `backend/mcp/server.py` over stdio or local streamable HTTP; it is not an
+  SSE endpoint.
 
 ## Database
 
@@ -81,7 +90,7 @@ PostgreSQL is the source of truth. Alembic migrations in `backend/app/db/migrati
 the application schema; `backend.app.db.seed` is idempotent and inserts deterministic system
 metadata plus three clearly marked demo products (no prices).
 
-Schema (as migrated through Phase 4):
+Current schema:
 
 | Table | Purpose |
 | --- | --- |
@@ -91,7 +100,9 @@ Schema (as migrated through Phase 4):
 | `product_embeddings` | `parent_asin` FK, `model_version`, `content_hash`, `vector(384)` embedding, HNSW cosine index. Populated by the bounded CPU indexer. |
 | `users`, `missions` | Account and persisted shopping-mission scaffolding (goal, constraints JSONB, status). |
 | `carts`, `cart_items`, `saved_items` | Per-user cart (unique item per cart, positive-quantity check) and saved products. No checkout/payments in scope. |
-| `chat_sessions`, `chat_messages` | One conversation thread and its turns. The session id doubles as the LangGraph checkpoint thread key; each assistant turn stores its route, grounded candidates and trace. |
+| `chat_sessions`, `chat_messages` | One conversation thread and its turns. Each assistant turn stores its route, grounded candidates and trace. |
+| `user_preferences` | Whitelisted, strict-shape per-user preferences. |
+| `cart_actions` | Expiring, user-bound, single-use cart proposals (token hash only). |
 | `ingestion_checkpoints` | Byte-offset + stats checkpoint per ingestion stage for resumable imports. |
 | `system_metadata` | Key/value bootstrap metadata. |
 
@@ -161,7 +172,9 @@ The full routing table is in `docs/agents.md` (see "The complete flow").
   secret redaction.
 - **Conversation continuity**: the API loads a bounded context window from persisted chat
   messages for each turn. This survives API restarts and keeps per-run trace state isolated.
-  A PostgreSQL graph checkpointer and interrupt/resume approval arrive in Phase 8.
+  Pause/resume approval is implemented with an in-process `MemorySaver` checkpointer
+  (`agentic/workflows/checkpoint.py`), and conversation continuity is persisted in chat history.
+  Durable/PostgreSQL graph checkpoints are not implemented (ADR-021).
 
 Dependencies are injected as an `AgentDeps` bundle rather than imported, so the graph performs no
 I/O of its own: production binds a request-scoped database session, and tests inject fakes.

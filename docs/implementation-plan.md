@@ -69,7 +69,7 @@ and limitations. Extension activation and indexing remain per-database setup ste
       migration `20261109_0005`; a bounded persisted context window resolves multi-turn follow-ups.
 - [x] Wire the dashboard chat page to `/api/chat` and render the trace panel from real events.
 
-Exit proof: 59 tests pass and ruff is clean. The graph routes `search` (catalog call),
+Exit proof: test count is unverified in this document; the graph routes `search` (catalog call),
 `cart` and `clarify` (no catalog call) distinctly, emits a complete trace for each, and
 degrades to deterministic behaviour when the provider fails. Persisted history resolves an
 elliptical follow-up such as `cheaper ones` without mixing trace events between turns.
@@ -97,7 +97,7 @@ The agent roles, shared state, routing, data contracts, and prompt/skill wiring 
 - [x] Ranked candidates, budget breakdown and review summaries persisted
       (migration `20261110_0006`) and rendered on the dashboard.
 
-Exit proof: 150 tests pass and ruff is clean. An over-budget product with a perfect review
+Exit proof: test count is unverified in this document. An over-budget product with a perfect review
 score is excluded while a poorly reviewed one inside budget is returned, so no soft signal
 overrides a hard constraint. Two products sharing a rating are ordered by review quality, and a
 lower-rated product with strong, helpful, verified reviews outranks a higher-rated one with a
@@ -121,7 +121,7 @@ The proposal's Product Discovery and Cart agents were not part of this phase. Bo
 - [x] Protocol-level tests drive a real MCP client against the server in memory.
 - [x] `mcp==1.12.0` pinned in `pyproject.toml`; setup documented in `docs/mcp.md`.
 
-Exit proof: 177 tests pass (23 new) and ruff is clean. A stdio client launched as a subprocess
+Exit proof: test count is unverified in this document. A stdio client launched as a subprocess
 initialises the server and lists all five tools with their schemas. Out-of-contract arguments
 (oversized pages, inverted price ranges, malformed identifiers, SQL-shaped input) are rejected
 before any query runs.
@@ -137,7 +137,8 @@ Backend (migration `20261127_0007`):
 - [x] Preview sign-in: demo credentials from settings, HMAC-signed expiring bearer token,
       `GET /api/auth/me`; an invalid token is a 401, never silent anonymity (ADR-024). Two demo
       accounts (Guest and Arwa) so per-account isolation can be shown.
-- [x] Memory: whitelisted, validated, user-visible preferences (`GET/PUT/DELETE /api/memory`),
+- [x] Memory: whitelisted, validated, user-visible preferences (`GET /api/memory`,
+      `PUT/DELETE /api/memory/{key}`),
       loaded into every signed-in chat turn (ADR-023).
 - [x] Approval-gated cart: `cart_actions` with a single-use, expiring, user-bound token stored
       only as a hash; no endpoint changes the cart in one call (ADR-020).
@@ -162,6 +163,9 @@ Later additions to this phase:
 - [x] **MCP preference and cart tools** with user identity, and the Catalog and Review agents
       now reach their data through the MCP tool layer (ADR-026, ADR-029).
 - [x] Message ordering fix (user message and reply no longer share a timestamp).
+- [x] Optional Langfuse Gemini call tracing: model, usage metadata, latency and
+      route/run metadata are recorded only when keys are configured; prompt/user content remains
+      disabled unless `LANGFUSE_CAPTURE_CONTENT=true`.
 
 Deliberately not built: durable checkpoints (ADR-021). A paused approval is held in server
 memory; if the API restarts while a change is waiting, it is cancelled and the shopper asks

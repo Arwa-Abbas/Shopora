@@ -18,10 +18,11 @@ a checkpointer, and interrupt/resume for human approval. LangGraph provides thes
 layer. No `/v1` folder; versioning, if ever needed, is deferred.
 
 ## ADR-004 — Agentic package runs in-process for the MVP
-**Status:** accepted. LangGraph executes inside the FastAPI process; agents call backend
-service code directly instead of making HTTP calls back to the API. MCP can be launched
-separately (local stdio/localhost) to demonstrate the protocol. Rationale: lower latency and
-no duplicated business logic.
+**Status:** superseded by ADR-026 for catalog and review tool access. LangGraph still executes
+inside the FastAPI process and no agent makes HTTP calls back to the API. ADR-026 adds the
+in-process MCP bridge used by the Catalog and Review agents, while external MCP clients remain
+separate local stdio/localhost processes. Rationale: lower latency and no duplicated business
+logic, with a shared tool implementation.
 
 ## ADR-005 — Historical prices only; no live pricing or inventory claims
 **Status:** accepted. Dataset prices are stored as `historical_price` and always labelled as
@@ -170,7 +171,7 @@ comparison shows are the ones a recommendation would use. It does not run rankin
 budget agent.
 
 ## ADR-026 — Agents reach the catalog through the MCP tool layer
-**Status:** accepted. The proposal says the Catalog agent retrieves products through
+**Status:** accepted; supersedes ADR-004 for tool access. The proposal says the Catalog agent retrieves products through
 MCP-enabled tools. The Catalog and Review agents call `backend.mcp.tools` (the layer the MCP
 server wraps) in process, so they get the same argument validation, hard bounds and result
 shapes as an external MCP client, without a subprocess and a network round-trip on every turn.
@@ -207,12 +208,12 @@ resolves the user from `SHOPORA_MCP_TOKEN` on every call, so an expired token st
 without one, the account tools refuse and the catalog tools still work.
 
 ## ADR-030 — Self-correcting search with a bounded, disclosed retry loop
-**Status:** accepted. After every catalog search a deterministic Search Critic checks the
-result count (fewer than 3 is poor). If retries remain (at most 3) it loosens the search one step
+**Status:** accepted. On the plain search route, after every catalog search a deterministic Search Critic checks the
+result count (fewer than 3 is poor). Recommend routes bypass this retry loop. If retries remain (at most 3) it loosens the search one step
 and sends the run back to the Catalog agent: first it drops the leading word of the query (usually
 a modifier), then it lowers a minimum rating toward 3.0. Price limits and the store are never
 relaxed, because the shopper set them as hard limits. The loop stops when a looser search finds
-nothing more, or the catalog is down. The request itself (`search_query`, `constraints`) is left
+nothing more, the first search returns zero results, or the catalog is down. The request itself (`search_query`, `constraints`) is left
 untouched; the loosened version lives in `search_override`, and every loosening is listed in
 `search_relaxations` and stated in the reply, so a looser match is never presented as exact. Each
 attempt appears in the trace as a critique, a decision and the next search. No LLM is involved,

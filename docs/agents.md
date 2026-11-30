@@ -25,7 +25,7 @@ and where prompts and skills live. Keep it in sync with `agentic/` as code is wr
 | **Catalog** | filters/query → grounded candidate IDs + scores | `search_products`, `get_product_details`, semantic lookup | `fashion-product-search` |
 | **Discovery** (live web) | shopper chose the web → store cards with links, price and rating when shown | `ddgs` metasearch; results are untrusted data; then Budget and Recommendation run on them | — |
 | **Budget** | candidate prices + currency + budget → eligibility flags, gaps | deterministic calculator; historical-price caveats | `budget-optimization` |
-| **Review Intelligence** | candidate IDs → themes, cautions, count/quality | `get_product_reviews`, `get_rating_summary`; no invented reviews | `review-analysis` |
+| **Review Intelligence** | candidate IDs → themes, cautions, count/quality | `get_product_reviews`; no invented reviews | `review-analysis` |
 | **Recommendation** | candidates + preferences + scores → top-k ranking + explanations | deterministic scoring; hard constraints win over soft scores | `personalized-recommendation` |
 | **Search Critic** | catalog results → enough, or a looser retry | deterministic; relaxes query wording and a rating floor only, never price or store; at most 3 retries; reply discloses what was loosened | — |
 | **Comparison** | selected product IDs → attribute matrix + trade-offs | catalog facts + review summaries; missing fields shown as unknown | `product-comparison` |
@@ -117,7 +117,7 @@ ratio 0.10, recency 0.10, minus 0.04 per recurring risk complaint. See ADR-014.
 
 **Final ranking** (`weighted_deterministic_v1`): relevance 0.35, review quality
 0.30, affordability 0.20, preference match 0.15, after hard-constraint
-filtering. Ties break on review confidence, then rating count, then ASIN.
+filtering. Ties break on review quality, then review confidence, rating count, and ASIN.
 See ADR-016.
 
 **Realised routes.** `CATALOG_ROUTES = {search, recommend}` and the narrower
@@ -152,7 +152,9 @@ router -> cart_prepare -> (pending change?) -> cart_approval [interrupt] -> resp
 - **`cart_prepare`** (`agentic/agents/cart_agent.py`) parses the request with deterministic rules
   (`cart_rules.py`), resolves "the second one" against the list the user was actually shown, and
   records a *pending* change. It never applies anything. An ambiguous or out-of-range reference
-  becomes a question. There is no LLM in this agent.
+  becomes a question. If Gemini is configured, an optional interpreter may normalize cart
+  wording into the same structured request; deterministic rules remain the fallback and final
+  validator. The approval gate itself never depends on model output.
 - **`cart_approval`** calls `interrupt` first and does nothing before it (LangGraph re-runs an
   interrupted node from its first line). On resume it commits only for an explicit `approve`;
   anything else cancels.
@@ -169,7 +171,7 @@ router -> cart_prepare -> (pending change?) -> cart_approval [interrupt] -> resp
 ## The complete flow (current)
 
 ```text
-router ─ search ───────► catalog ─► response                     (source = catalog)
+router ─ search ───────► catalog ─► search_critic ─► (catalog retry or response)
        ├ ask_source ────► response   (asks: catalog or live web?)
        ├ recommend ─────► catalog ─► budget ─┐
        │                          └► review ─┴► recommendation ─► response

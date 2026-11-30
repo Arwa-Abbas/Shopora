@@ -1,18 +1,22 @@
 # Evaluation results
 
-Generated 2026-11-28 06:08 UTC · catalog of 826,053 products · LLM enabled
+Generated 2026-11-30 21:19 UTC · catalog of 3 products · LLM enabled
 
 ## Summary against the proposal's criteria
 
 | Criterion | Result |
 |---|---|
-| Product retrieval relevance | Precision@5 98.3%, Recall@5 (capped) 98.3% |
-| Recommendation quality | 100.0% of 25 picks satisfy every stated constraint |
-| Routing accuracy | route 96.5%, route and agents 65.5% (9 over-activations) |
+| Product retrieval relevance | Precision@5 0.0%, Recall@5 (capped) 0.0% |
+| Recommendation quality | n/a of 0 picks satisfy every stated constraint |
+| Routing accuracy | route 100.0%, route and agents 100.0% (0 over-activations) |
 | Tool execution accuracy | 100.0% (17 MCP calls) |
 | Memory consistency | 100.0% of 13 checks |
-| Task completion rate | 90.9% of 11 tasks |
-| Response time | search p50 6851.7 ms, recommend p50 5631.0 ms (enabled) |
+| Task completion rate | 37.5% of 8 tasks |
+| Response time | search p50 1561.6 ms, recommend p50 755.0 ms (enabled) |
+
+## Langfuse LLM usage and cost
+
+Langfuse not configured; cost not measured
 
 ## 1. Retrieval relevance
 
@@ -20,28 +24,28 @@ Path: Catalog agent -> MCP search_products (lexical full-text search). Relevance
 
 | Query | Relevant in top 5 | Relevant in catalog | P@5 | R@5 |
 |---|---|---|---|---|
-| running shoes | 5/5 | 10197 | 100.0% | 100.0% |
-| summer dress | 5/5 | 120244 | 100.0% | 100.0% |
-| leather wallet | 5/5 | 5277 | 100.0% | 100.0% |
-| women's jeans | 4/5 | 14735 | 80.0% | 80.0% |
-| winter jacket | 5/5 | 26047 | 100.0% | 100.0% |
-| sunglasses | 5/5 | 19866 | 100.0% | 100.0% |
-| backpack | 5/5 | 2587 | 100.0% | 100.0% |
-| wrist watch | 5/5 | 27188 | 100.0% | 100.0% |
-| wool socks | 5/5 | 16505 | 100.0% | 100.0% |
-| yoga leggings | 5/5 | 28390 | 100.0% | 100.0% |
-| baseball cap | 5/5 | 42645 | 100.0% | 100.0% |
-| handbag | 5/5 | 27053 | 100.0% | 100.0% |
+| running shoes | 0/0 | 1 | 0.0% | 0.0% |
+| summer dress | 0/0 | 0 | 0.0% | n/a |
+| leather wallet | 0/0 | 0 | 0.0% | n/a |
+| women's jeans | 0/0 | 0 | 0.0% | n/a |
+| winter jacket | 0/0 | 1 | 0.0% | 0.0% |
+| sunglasses | 0/0 | 0 | 0.0% | n/a |
+| backpack | 0/0 | 0 | 0.0% | n/a |
+| wrist watch | 0/0 | 0 | 0.0% | n/a |
+| wool socks | 0/0 | 0 | 0.0% | n/a |
+| yoga leggings | 0/0 | 0 | 0.0% | n/a |
+| baseball cap | 0/0 | 0 | 0.0% | n/a |
+| handbag | 0/0 | 1 | 0.0% | 0.0% |
 
 ## 2. Recommendation quality
 
 | Request | Picks | Violations |
 |---|---|---|
-| Which dress should I buy under $40 from the catalog? | 5 | 0 |
-| Which shoes should I buy under $60 from the catalog? | 5 | 0 |
-| Which watch band should I buy under $15 from the catalog? | 5 | 0 |
-| What jeans do you recommend rated 4 stars or more from the catalog? | 5 | 0 |
-| Which bag should I buy under $30 rated 4 stars or more from the catalog? | 5 | 0 |
+| Which dress should I buy under $40 from the catalog? | 0 | no picks (nothing fit) |
+| Which shoes should I buy under $60 from the catalog? | 0 | no picks (nothing fit) |
+| Which watch band should I buy under $15 from the catalog? | 0 | no picks (nothing fit) |
+| What jeans do you recommend rated 4 stars or more from the catalog? | 0 | no picks (nothing fit) |
+| Which bag should I buy under $30 rated 4 stars or more from the catalog? | 0 | no picks (nothing fit) |
 | Which shirt should I buy from the catalog? (stored budget $30) | 0 | no picks (nothing fit) |
 
 ## 3. Routing accuracy
@@ -52,25 +56,12 @@ Router: Gemini + rule fallback. A case is fully correct only when the route is r
 |---|---|
 | ask_source | 100.0% |
 | cart | 100.0% |
-| compare | 66.7% |
+| compare | 100.0% |
 | recommend | 100.0% |
 | remember | 100.0% |
 | search | 100.0% |
 | smalltalk | 100.0% |
 | web | 100.0% |
-
-Misses:
-
-- "show me comfortable sneakers from the catalog": expected `search`, got `search`, extra agents ['search_critic']
-- "find black leather boots from the catalog": expected `search`, got `search`, extra agents ['search_critic']
-- "I'm looking for a wallet in the catalog": expected `search`, got `search`, extra agents ['search_critic']
-- "red dresses under $40 from the catalog": expected `search`, got `search`, extra agents ['search_critic']
-- "cheaper ones": expected `search`, got `search`, extra agents ['search_critic']
-- "which running shoes should I buy under $60 from the catalog?": expected `recommend`, got `recommend`, extra agents ['search_critic']
-- "what do you recommend for a winter coat from the catalog": expected `recommend`, got `recommend`, extra agents ['search_critic']
-- "which sneakers are the best value under $80 from the catalog": expected `recommend`, got `recommend`, extra agents ['search_critic']
-- "what is the difference between these two": expected `compare`, got `clarify`, missing agents ['compare']
-- "find me size M jeans from the catalog": expected `search`, got `search`, extra agents ['search_critic']
 
 ## 4. Tool execution accuracy
 
@@ -118,17 +109,15 @@ Valid calls succeeded: 100.0%. Invalid calls refused cleanly: 100.0%. Tools exer
 
 | Task | Result |
 |---|---|
-| Search the catalog | completed |
+| Search the catalog | FAILED · 0 results |
 | Recommend with budget and review analysis | FAILED · 0 picks |
-| Compare two shown products | completed |
-| Cart: change is proposed and the run pauses | completed |
+| Compare two shown products | FAILED · not_found |
+| Cart: change is proposed and the run pauses | FAILED · pending approval |
 | Cart: nothing changes before approval | completed |
-| Cart: approving applies the change | completed |
-| Cart: declining leaves the cart unchanged | completed |
-| Save an item from chat | completed |
+| Save an item from chat | FAILED |
 | Remember a preference from chat | completed |
 | Smalltalk gets a reply without searching | completed |
-| Live web discovery returns store links | completed |
+| Live web discovery returns store links | skipped |
 
 ## 7. Response time
 
@@ -136,15 +125,14 @@ LLM: enabled. Wall time per chat turn including database access.
 
 | Route | Turns | Mean | p50 | p95 | Max |
 |---|---|---|---|---|---|
-| search | 9 | 8142.4 ms | 6851.7 ms | 17609.9 ms | 17609.9 ms |
-| recommend | 9 | 5154.8 ms | 5631.0 ms | 8453.4 ms | 8453.4 ms |
+| search | 9 | 1703.7 ms | 1561.6 ms | 2021.8 ms | 2021.8 ms |
+| recommend | 9 | 752.0 ms | 755.0 ms | 790.8 ms | 790.8 ms |
 
 Mean time per agent:
 
-- budget: 0.2 ms
-- catalog: 406.3 ms
-- recommendation: 3352.9 ms
-- response: 2501.3 ms
-- review: 16.5 ms
-- router: 2663.2 ms
-- search_critic: 0.0 ms
+- budget: 0.0 ms
+- catalog: 4.1 ms
+- recommendation: 0.0 ms
+- response: 418.9 ms
+- review: 0.0 ms
+- router: 783.1 ms
