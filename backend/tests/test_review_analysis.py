@@ -182,6 +182,7 @@ def test_no_reviews_is_reported_not_inferred() -> None:
     assert analysis.sampled_reviews == 0
     assert analysis.sentiment == 0.0
     assert analysis.pros == [] and analysis.cons == []
+    assert analysis.quality_score == 0.5
     assert any("No review text" in caveat for caveat in analysis.caveats)
     assert analysis.confidence < 0.5
 

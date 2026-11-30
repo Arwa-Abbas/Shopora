@@ -167,6 +167,22 @@ def test_recommend_route_activates_the_whole_pipeline() -> None:
     assert state["ranked_candidates"]
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "which running shoes should i buy",
+        "recommend running shoes under $50",
+        "find me a dress to recommend",
+    ],
+)
+def test_every_recommend_turn_traces_budget_and_review(message: str) -> None:
+    state = run_turn(_deps()[0], message=message, session_id="recommend-trace")
+
+    assert state["route"] == "recommend"
+    nodes = _nodes(state)
+    assert {"budget", "review", "recommendation"} <= nodes
+
+
 def test_search_route_skips_budget_review_and_ranking() -> None:
     """The cheap path stays cheap: no review reads, no ranking."""
     deps, calls = _deps()

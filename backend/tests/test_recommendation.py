@@ -84,6 +84,16 @@ def test_below_min_rating_is_excluded() -> None:
     assert result.excluded[0]["reason"] == EXCLUDED_BELOW_MIN_RATING
 
 
+def test_missing_rating_fails_a_stated_minimum_rating_filter() -> None:
+    result = _rank(
+        [_candidate("UNRATED", 20.0, rating=None)],
+        {"min_rating": 4.0},
+    )
+    assert result.candidates == []
+    assert result.excluded[0]["reason"] == EXCLUDED_BELOW_MIN_RATING
+    assert "no rating" in result.excluded[0]["detail"]
+
+
 def test_unknown_price_is_excluded_only_when_a_budget_is_hard() -> None:
     with_budget = _rank([_candidate("U", None)], {"max_price": 50.0})
     assert with_budget.candidates == []
@@ -123,6 +133,38 @@ def test_missing_review_evidence_scores_neutrally_and_is_labelled() -> None:
     assert item.score_components["review_quality"] == 0.5
     assert "no_review_evidence" in item.labels
     assert any("no review evidence" in reason for reason in item.reasons)
+
+
+def test_aggregate_rating_without_review_text_is_neutral_and_labelled() -> None:
+    result = _rank(
+        [_candidate("A", 40.0, rating=4.8)],
+        {},
+        reviews={
+            "A": _review_analysis(
+                0.5,
+                0.4,
+                sampled_reviews=0,
+                total_reviews=0,
+                aggregate_rating=4.8,
+            )
+        },
+    )
+    item = result.candidates[0]
+    assert item.score_components["review_quality"] == 0.5
+    assert "no_review_evidence" in item.labels
+
+
+def test_review_quality_is_the_documented_tie_breaker() -> None:
+    candidates = [_candidate("A", 40.0), _candidate("B", 40.0)]
+    result = _rank(
+        candidates,
+        {},
+        reviews={
+            "A": _review_analysis(0.0, confidence=0.9),
+            "B": _review_analysis(1.0, confidence=0.9),
+        },
+    )
+    assert [item.parent_asin for item in result.candidates] == ["B", "A"]
 
 
 def test_low_review_confidence_is_labelled() -> None:
