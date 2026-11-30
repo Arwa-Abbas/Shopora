@@ -52,6 +52,18 @@ from backend.pipelines.evaluation import cases
 SESSION = "evaluation-session"
 
 
+def set_llm_trace_context(
+    provider: Any,
+    *,
+    route: str,
+    run_id: str,
+    agent: str = "gemini",
+) -> None:
+    setter = getattr(provider, "set_trace_context", None)
+    if setter is not None:
+        setter(run_id=run_id, route=route, agent=agent)
+
+
 # ---------------------------------------------------------------------------- plumbing
 
 
@@ -168,6 +180,12 @@ def evaluate_recommendations(db: Session, provider: Any) -> dict[str, Any]:
     deps = build_deps(db, provider=provider, top_k=5)
     rows = []
     for case in cases.RECOMMENDATION_CASES:
+        set_llm_trace_context(
+            provider,
+            run_id=f"evaluation-recommendation-{len(rows)}",
+            route="recommend",
+            agent="recommendation",
+        )
         state = run_turn(deps, message=case["message"], session_id=SESSION, history=[])
         picks = state.get("ranked_candidates", []) or []
         bad = [
@@ -191,6 +209,12 @@ def evaluate_recommendations(db: Session, provider: Any) -> dict[str, Any]:
     # A stored budget must apply when the shopper states none.
     user = make_user(db)
     preference_service.set_preference(db, user, "max_price", cases.PREFERENCE_BUDGET)
+    set_llm_trace_context(
+        provider,
+        run_id="evaluation-recommendation-stored-budget",
+        route="recommend",
+        agent="recommendation",
+    )
     state = run_turn(
         deps,
         message=cases.PREFERENCE_MESSAGE,
@@ -236,6 +260,12 @@ def evaluate_routing(provider: Any) -> dict[str, Any]:
     )
     rows = []
     for case in cases.ROUTING_CASES:
+        set_llm_trace_context(
+            provider,
+            run_id=f"evaluation-routing-{len(rows)}",
+            route=case["route"],
+            agent="router",
+        )
         state = run_turn(
             deps,
             message=case["message"],
@@ -437,6 +467,23 @@ def evaluate_tasks(db: Session, provider: Any, include_web: bool) -> dict[str, A
         return build_deps(db, provider=provider, with_cart=True, top_k=5)
 
     def turn(message: str, previous: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        lowered = message.lower()
+        if "add " in lowered or "remove " in lowered or "save " in lowered:
+            route = "cart"
+        elif "which " in lowered or "should i buy" in lowered or "recommend" in lowered:
+            route = "recommend"
+        elif "compare " in lowered:
+            route = "compare"
+        elif lowered.startswith("hi"):
+            route = "smalltalk"
+        else:
+            route = "search"
+        set_llm_trace_context(
+            provider,
+            run_id=f"evaluation-task-{uuid.uuid4().hex}",
+            route=route,
+            agent="gemini",
+        )
         return run_turn(
             deps(),
             message=message,
@@ -513,6 +560,12 @@ def evaluate_tasks(db: Session, provider: Any, include_web: bool) -> dict[str, A
     record("Smalltalk gets a reply without searching", bool(hello.get("reply")))
 
     if include_web:
+        set_llm_trace_context(
+            provider,
+            run_id="evaluation-task-web",
+            route="web",
+            agent="gemini",
+        )
         web = run_turn(
             build_deps(db, provider=provider, search_web=_live_web()),
             message="search the web for red dresses",
@@ -552,6 +605,12 @@ def evaluate_latency(db: Session, provider: Any, repeats: int) -> dict[str, Any]
         timings: list[float] = []
         for message in messages:
             for _ in range(repeats):
+                set_llm_trace_context(
+                    provider,
+                    run_id=f"evaluation-latency-{uuid.uuid4().hex}",
+                    route=route,
+                    agent="gemini",
+                )
                 started = time.perf_counter()
                 state = run_turn(deps, message=message, session_id=SESSION, history=[])
                 timings.append((time.perf_counter() - started) * 1000)
@@ -585,6 +644,34 @@ def _why(task: dict[str, Any]) -> str:
     return f" · {task['detail']}"
 
 
+def _langfuse_section(summary: dict[str, Any]) -> list[str]:
+    lines = ["", "## Langfuse LLM usage and cost", ""]
+    if not summary.get("configured"):
+        lines.append("Langfuse not configured; cost not measured")
+        return lines
+
+    lines += [
+        "| Route | Calls | Input tokens | Output tokens | Estimated cost (Langfuse) |",
+        "|---|---|---|---|---|",
+    ]
+    routes = summary.get("routes", {}) or {}
+    for route in sorted(routes):
+        item = routes[route]
+        cost = item.get("estimated_cost")
+        cost_text = "not reported" if cost is None else f"${float(cost):.8f}"
+        lines.append(
+            f"| {route} | {item['calls']} | {item['input_tokens']} | "
+            f"{item['output_tokens']} | {cost_text} |"
+        )
+    total_cost = summary.get("estimated_cost")
+    total_cost_text = "not reported" if total_cost is None else f"${float(total_cost):.8f}"
+    lines.append(
+        f"| **Total** | {summary['calls']} | {summary['input_tokens']} | "
+        f"{summary['output_tokens']} | {total_cost_text} |"
+    )
+    return lines
+
+
 def render(report: dict[str, Any]) -> str:
     r, rec, rt = report["retrieval"], report["recommendation"], report["routing"]
     tl, mem, tk, lat = report["tools"], report["memory"], report["tasks"], report["latency"]
@@ -610,6 +697,11 @@ def render(report: dict[str, Any]) -> str:
         f"| Task completion rate | {pct(tk['task_completion_rate'])} of {tk['attempted']} tasks |",
         f"| Response time | search p50 {lat['per_route']['search']['p50_ms']} ms, "
         f"recommend p50 {lat['per_route']['recommend']['p50_ms']} ms ({lat['llm']}) |",
+    ]
+    lines += _langfuse_section(
+        report.get("langfuse", {"configured": False, "calls": 0, "routes": {}})
+    )
+    lines += [
         "",
         "## 1. Retrieval relevance",
         "",
@@ -736,6 +828,23 @@ def main() -> None:
             report[name] = section(db)
     print("running routing ...", flush=True)
     report["routing"] = evaluate_routing(provider)
+    if provider is not None:
+        summary = getattr(provider, "langfuse_summary", None)
+        report["langfuse"] = summary() if summary is not None else {
+            "configured": False,
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "routes": {},
+        }
+    else:
+        report["langfuse"] = {
+            "configured": False,
+            "calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "routes": {},
+        }
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render(report), encoding="utf-8")

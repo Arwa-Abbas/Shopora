@@ -272,3 +272,181 @@ def test_a_permanently_wrong_model_is_skipped_on_later_turns(monkeypatch) -> Non
     calls.clear()
     provider.generate_text(system="s", user="u", temperature=0.0, max_output_tokens=16)
     assert len(calls) == 1  # the dead model is not asked again
+
+
+def test_langfuse_is_disabled_when_keys_are_unset(monkeypatch) -> None:
+    import sys
+    import types
+
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+    monkeypatch.delenv("LANGFUSE_CAPTURE_CONTENT", raising=False)
+
+    instantiated = []
+
+    class FakeLangfuse:
+        def __init__(self, **kwargs):
+            instantiated.append(kwargs)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "langfuse",
+        types.SimpleNamespace(Langfuse=FakeLangfuse),
+    )
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, headers, json, timeout: _FakeResponse(200, payload=_ok_body("ok")),
+    )
+
+    provider = gem.GeminiProvider(api_key="k", model="primary")
+    result = provider.generate_text(
+        system="secret-system",
+        user="secret-user",
+        temperature=0.0,
+        max_output_tokens=16,
+    )
+    summary = provider.langfuse_summary()
+
+    assert result.text == "ok"
+    assert instantiated == []
+    assert summary["configured"] is False
+    assert summary["calls"] == 0
+
+
+def test_langfuse_capture_content_defaults_false(monkeypatch) -> None:
+    import sys
+    import types
+
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    monkeypatch.delenv("LANGFUSE_CAPTURE_CONTENT", raising=False)
+
+    observed = {}
+
+    class FakeGeneration:
+        def update(self, **kwargs):
+            observed["update"] = kwargs
+
+        def end(self):
+            observed["ended"] = True
+
+    class FakeLangfuse:
+        def __init__(self, **kwargs):
+            observed["constructor"] = kwargs
+
+        def generation(self, **kwargs):
+            observed["generation"] = kwargs
+            return FakeGeneration()
+
+        def flush(self):
+            observed["flushed"] = True
+
+    monkeypatch.setitem(
+        sys.modules,
+        "langfuse",
+        types.SimpleNamespace(Langfuse=FakeLangfuse),
+    )
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, headers, json, timeout: _FakeResponse(
+            200,
+            payload={
+                "candidates": [{"content": {"parts": [{"text": "answer"}]}}],
+                "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3},
+            },
+        ),
+    )
+
+    provider = gem.GeminiProvider(api_key="k", model="primary")
+    provider.set_trace_context(run_id="run-1", route="search", agent="router")
+    result = provider.generate_text(
+        system="secret-system",
+        user="secret-user",
+        temperature=0.0,
+        max_output_tokens=16,
+    )
+    summary = provider.langfuse_summary()
+
+    assert result.usage.input_tokens == 7
+    assert result.usage.output_tokens == 3
+    assert observed["generation"]["input"] is None
+    assert observed["generation"]["output"] is None
+    assert observed["update"]["usage_details"] == {"input": 7, "output": 3, "total": 10}
+    assert observed["update"]["metadata"] == {
+        "run_id": "run-1",
+        "route": "search",
+        "agent": "router",
+    }
+    assert observed["ended"] is True
+    assert summary["calls"] == 1
+    assert summary["input_tokens"] == 7
+    assert summary["output_tokens"] == 3
+
+
+def test_langfuse_capture_content_is_explicit(monkeypatch) -> None:
+    import sys
+    import types
+
+    import httpx
+
+    from agentic.models import gemini as gem
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    monkeypatch.setenv("LANGFUSE_CAPTURE_CONTENT", "true")
+
+    observed = {}
+
+    class FakeGeneration:
+        def update(self, **kwargs):
+            observed["update"] = kwargs
+
+        def end(self):
+            observed["ended"] = True
+
+    class FakeLangfuse:
+        def __init__(self, **kwargs):
+            pass
+
+        def generation(self, **kwargs):
+            observed["generation"] = kwargs
+            return FakeGeneration()
+
+        def flush(self):
+            pass
+
+    monkeypatch.setitem(
+        sys.modules,
+        "langfuse",
+        types.SimpleNamespace(Langfuse=FakeLangfuse),
+    )
+    monkeypatch.setattr(
+        httpx,
+        "post",
+        lambda url, headers, json, timeout: _FakeResponse(200, payload=_ok_body("answer")),
+    )
+
+    provider = gem.GeminiProvider(api_key="k", model="primary")
+    provider.generate_text(
+        system="visible-system",
+        user="visible-user",
+        temperature=0.0,
+        max_output_tokens=16,
+    )
+
+    assert (
+        observed["generation"]["input"]["systemInstruction"]["parts"][0]["text"]
+        == "visible-system"
+    )
+    assert observed["generation"]["input"]["contents"][0]["parts"][0]["text"] == "visible-user"
+    assert observed["update"]["output"]["candidates"][0]["content"]["parts"][0]["text"] == "answer"

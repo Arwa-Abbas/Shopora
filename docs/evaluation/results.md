@@ -1,6 +1,6 @@
 # Evaluation results
 
-Generated 2026-11-30 21:19 UTC · catalog of 3 products · LLM enabled
+Generated 2026-11-30 21:47 UTC · catalog of 3 products · LLM enabled
 
 ## Summary against the proposal's criteria
 
@@ -12,7 +12,7 @@ Generated 2026-11-30 21:19 UTC · catalog of 3 products · LLM enabled
 | Tool execution accuracy | 100.0% (17 MCP calls) |
 | Memory consistency | 100.0% of 13 checks |
 | Task completion rate | 37.5% of 8 tasks |
-| Response time | search p50 1561.6 ms, recommend p50 755.0 ms (enabled) |
+| Response time | search p50 2396.2 ms, recommend p50 1188.8 ms (enabled) |
 
 ## Langfuse LLM usage and cost
 
@@ -125,14 +125,14 @@ LLM: enabled. Wall time per chat turn including database access.
 
 | Route | Turns | Mean | p50 | p95 | Max |
 |---|---|---|---|---|---|
-| search | 9 | 1703.7 ms | 1561.6 ms | 2021.8 ms | 2021.8 ms |
-| recommend | 9 | 752.0 ms | 755.0 ms | 790.8 ms | 790.8 ms |
+| search | 9 | 2445.4 ms | 2396.2 ms | 2951.8 ms | 2951.8 ms |
+| recommend | 9 | 1206.3 ms | 1188.8 ms | 1465.4 ms | 1465.4 ms |
 
 Mean time per agent:
 
 - budget: 0.0 ms
-- catalog: 4.1 ms
+- catalog: 5.9 ms
 - recommendation: 0.0 ms
-- response: 418.9 ms
+- response: 599.7 ms
 - review: 0.0 ms
-- router: 783.1 ms
+- router: 1168.7 ms
