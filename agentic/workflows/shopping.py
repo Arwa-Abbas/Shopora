@@ -86,6 +86,8 @@ def select_after_router(state: ShoppingState) -> str:
     """Conditional edge: catalog routes search, the cart route prepares, the rest reply."""
     route = state.get("route")
     if route in CATALOG_ROUTES:
+        if state.get("memory_then_search"):
+            return MEMORY_NODE
         return CATALOG_NODE
     if route == "cart":
         return CART_PREPARE_NODE
@@ -103,6 +105,13 @@ def select_after_cart_prepare(state: ShoppingState) -> str:
     return CART_APPROVAL_NODE if state.get("pending_approval") else RESPONSE_NODE
 
 
+def select_after_memory(state: ShoppingState) -> str:
+    """Continue a mixed preference/request turn to catalog search, otherwise respond."""
+    if state.get("memory_then_search"):
+        return CATALOG_NODE
+    return RESPONSE_NODE
+
+
 def select_after_web(state: ShoppingState) -> str:
     """Conditional edge: analyse web results only when the search found any."""
     return BUDGET_NODE if state.get("candidates") else RESPONSE_NODE
@@ -117,6 +126,8 @@ def select_after_critic(state: ShoppingState) -> list[str] | str:
 
 def select_after_catalog_search(state: ShoppingState) -> list[str] | str:
     """Run the critic only when poor results have a valid retry."""
+    if state.get("route") in RECOMMEND_ROUTES:
+        return select_after_catalog(state)
     if search_critic_agent.needs_critique(state):
         return CRITIC_NODE
     return select_after_catalog(state)
@@ -164,7 +175,11 @@ def build_shopping_graph(deps: AgentDeps, *, checkpointer: Any | None = None):
         },
     )
     builder.add_edge(COMPARE_NODE, RESPONSE_NODE)
-    builder.add_edge(MEMORY_NODE, RESPONSE_NODE)
+    builder.add_conditional_edges(
+        MEMORY_NODE,
+        select_after_memory,
+        {CATALOG_NODE: CATALOG_NODE, RESPONSE_NODE: RESPONSE_NODE},
+    )
     builder.add_conditional_edges(
         CART_PREPARE_NODE,
         select_after_cart_prepare,

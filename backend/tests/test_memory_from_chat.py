@@ -123,3 +123,62 @@ def test_a_request_with_a_preference_in_it_still_searches() -> None:
     assert state["route"] != "remember"
     assert searches
     assert memory.rows == {}
+
+
+def test_hate_my_boss_is_not_stored_as_a_product_to_avoid() -> None:
+    found = memory_rules.extract("I hate my boss")
+    assert found == []
+
+
+def test_mixed_budget_statement_is_stored_and_request_still_searches() -> None:
+    memory = FakeMemory()
+    state, searches = _turn("my budget is $80 for shoes but show me jackets", memory)
+
+    assert state["route"] == "search"
+    assert searches
+    assert memory.rows["u1"]["max_price"] == 80.0
+    assert "memory_update" in {event["node"] for event in state["trace"]}
+
+
+def test_long_style_note_is_capped_and_sanitized() -> None:
+    from backend.app.services.preferences import validate_preference
+
+    note = "  minimalist   style\x00 " + ("x" * 400)
+    cleaned = validate_preference("style_notes", note)
+    assert len(cleaned) == 300
+    assert "\x00" not in cleaned
+
+
+def test_preference_memory_round_trip_chat_to_memory_and_back() -> None:
+    memory = FakeMemory()
+    state, _ = _turn("I wear size M", memory)
+    assert state["memory_outcome"]["status"] == "saved"
+    assert memory.rows["u1"]["sizes"] == ["M"]
+    assert "sizes" in memory.tools().get("u1")
+
+    constraints_seen: list[dict] = []
+
+    def catalog(query, constraints, limit):
+        constraints_seen.append(dict(constraints))
+        return [], 0
+
+    deps = AgentDeps(
+        search_catalog=catalog,
+        memory=memory.tools(),
+        max_results=5,
+    )
+    later = run_turn(
+        deps,
+        message="show me jackets",
+        session_id="roundtrip",
+        user_id="u1",
+        preferences=memory.tools().get("u1"),
+    )
+    assert later["route"] in {"search", "ask_source"}
+
+
+def test_forget_sizes_reply_names_sizes() -> None:
+    memory = FakeMemory()
+    _turn("I wear size M", memory)
+    state, _ = _turn("forget my sizes", memory)
+    assert "forgot your sizes" in state["reply"]

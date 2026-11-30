@@ -392,14 +392,15 @@ def analyze_reviews(
     evidence = [str(r.get("id")) for r in sampled if r.get("id")]
 
     if count == 0:
-        # No review text at all. Fall back to the catalog aggregate only, and say so.
+        # No review text at all. ADR-018 fixes the review-quality signal at neutral
+        # 0.5 for aggregate-only/no-text products; the aggregate is metadata, not
+        # evidence of review sentiment.
         shrunk = bayesian_rating(aggregate, votes)
         confidence = 0.0 if not votes else min(1.0, log1p(votes) / log1p(CONFIDENCE_SATURATION))
         caveats.append(
-            "No review text available for this product; scoring uses the catalog "
-            "rating aggregate only."
+            "No review text available for this product; review-quality signal is neutral "
+            "and the catalog rating aggregate is not review evidence."
         )
-        quality = (shrunk / 5.0) if shrunk is not None else 0.0
         return ReviewAnalysis(
             parent_asin=parent_asin,
             total_reviews=total,
@@ -411,7 +412,7 @@ def analyze_reviews(
             sentiment=0.0,
             verified_ratio=0.0,
             recency=0.0,
-            quality_score=round(max(0.0, min(1.0, quality)), 4),
+            quality_score=0.5,
             confidence=round(confidence * 0.5, 4),  # aggregate-only: halve confidence
             caveats=caveats,
         )

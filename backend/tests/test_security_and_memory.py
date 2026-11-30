@@ -45,7 +45,6 @@ def test_list_preferences_are_cleaned_and_deduplicated() -> None:
         ("max_price", True),
         ("min_rating", 5.5),
         ("style_notes", ["a"]),
-        ("style_notes", "x" * 301),
     ],
 )
 def test_invalid_preferences_are_refused(key, value) -> None:

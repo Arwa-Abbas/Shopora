@@ -54,10 +54,9 @@ def validate_preference(key: str, value: Any) -> Any:
         return float(value)
     if not isinstance(value, str):
         raise PreferenceError("style_notes must be text")
-    note = " ".join(value.split())
-    if len(note) > MAX_NOTE_CHARS:
-        raise PreferenceError(f"style_notes must be at most {MAX_NOTE_CHARS} characters")
-    return note
+    note = "".join(char for char in value if char.isprintable() or char.isspace())
+    note = " ".join(note.split())
+    return note[:MAX_NOTE_CHARS].rstrip()
 
 
 def get_preferences(db: Session, user_id: str) -> dict[str, Any]:

@@ -79,6 +79,15 @@ _FORGET_KEYS = {
     "dislikes": "avoid",
 }  # fmt: skip
 
+_AVOID_TERMS = {
+    "dress", "dresses", "shoe", "shoes", "sneaker", "sneakers", "boot", "boots",
+    "jeans", "jacket", "jackets", "coat", "coats", "bag", "bags", "shirt", "shirts",
+    "top", "tops", "pants", "trousers", "skirt", "skirts", "sweater", "sweaters",
+    "hoodie", "hoodies", "sock", "socks", "watch", "watches", "wallet", "wallets",
+    "polyester", "cotton", "wool", "leather", "denim", "nylon", "silk", "linen",
+    "spandex", "cashmere", "rayon", "velvet",
+}
+
 
 @dataclass(frozen=True)
 class Statement:
@@ -90,6 +99,8 @@ class Statement:
 
     def describe(self) -> str:
         if self.forget:
+            if self.key == "sizes":
+                return "forgot your sizes"
             return f"forgot your {_LABELS.get(self.key, self.key)}"
         value = self.value
         if self.key == "max_price":
@@ -145,9 +156,15 @@ def extract(message: str) -> list[Statement]:
         note = text.strip(" .")
         return [Statement(key="style_notes", value=note[:300])] if len(note) >= 3 else []
 
-    if _REQUEST.search(text):
-        return []
+    # A preference plus a request is stored and the request is still executed.
+    # Request-only messages remain preference-free because only explicit
+    # statement patterns below are extracted.
     return _extract_statements(text)
+
+
+def is_request(message: str) -> bool:
+    """Whether ``message`` asks for products or another shopping action."""
+    return bool(_REQUEST.search(" ".join((message or "").split())))
 
 
 def _extract_statements(text: str) -> list[Statement]:
@@ -167,8 +184,14 @@ def _extract_statements(text: str) -> list[Statement]:
     avoid = _AVOID.search(text)
     if avoid:
         item = avoid.group(1).strip(" .")
-        if item:
-            found.append(Statement(key="avoid", value=[item[:60]]))
+        cleaned = " ".join(item.lower().split())
+        if cleaned.startswith("my "):
+            cleaned = cleaned[3:]
+        words = set(re.findall(r"[a-z]+", cleaned))
+        if words & _AVOID_TERMS:
+            terms = [word for word in re.findall(r"[a-z]+", cleaned) if word in _AVOID_TERMS]
+            if terms:
+                found.append(Statement(key="avoid", value=[terms[0]]))
     color_match = _COLOR_STMT.search(text)
     if color_match:
         colors = _colors_in(color_match.group(1))

@@ -19,6 +19,7 @@ The LLM's only job downstream is turning these components into prose.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -154,21 +155,35 @@ def _preference_match(
 
     liked_categories = [str(c).lower() for c in (prefs.get("categories") or [])]
     liked_stores = [str(s).lower() for s in (prefs.get("stores") or [])]
+    style_note = str(prefs.get("style_notes") or "").lower()
     avoided = [str(a).lower() for a in (prefs.get("avoid") or [])]
 
     if avoided and any(term and term in haystack for term in avoided):
         reasons.append("matches something you asked to avoid")
         return 0.0, reasons
 
-    if liked_categories or liked_stores:
+    if liked_categories or liked_stores or style_note:
         hits = 0
+        wanted = 0
         if liked_categories and any(term and term in haystack for term in liked_categories):
             hits += 1
             reasons.append("matches a preferred category")
         if liked_stores and any(term and term in haystack for term in liked_stores):
             hits += 1
             reasons.append("matches a preferred store")
-        wanted = (1 if liked_categories else 0) + (1 if liked_stores else 0)
+        if style_note:
+            style_terms = [
+                term for term in re.findall(r"[a-z]+", style_note)
+                if len(term) > 2
+            ]
+            if style_terms and any(term in haystack for term in style_terms):
+                hits += 1
+                reasons.append("matches a remembered style preference")
+        wanted = (
+            (1 if liked_categories else 0)
+            + (1 if liked_stores else 0)
+            + (1 if style_note else 0)
+        )
         return (hits / wanted if wanted else NEUTRAL_PREFERENCE), reasons
 
     tokens = [token for token in search_query.lower().split() if len(token) > 2]
@@ -246,16 +261,27 @@ def rank_candidates(
                 }
             )
             continue
-        if min_rating is not None and rating is not None and rating < min_rating:
-            result.excluded.append(
-                {
-                    "parent_asin": asin,
-                    "title": candidate.get("title"),
-                    "reason": EXCLUDED_BELOW_MIN_RATING,
-                    "detail": f"rated {rating} below the requested {min_rating}",
-                }
-            )
-            continue
+        if min_rating is not None:
+            if rating is None:
+                result.excluded.append(
+                    {
+                        "parent_asin": asin,
+                        "title": candidate.get("title"),
+                        "reason": EXCLUDED_BELOW_MIN_RATING,
+                        "detail": "no rating, so it cannot be confirmed to meet the minimum",
+                    }
+                )
+                continue
+            if rating < min_rating:
+                result.excluded.append(
+                    {
+                        "parent_asin": asin,
+                        "title": candidate.get("title"),
+                        "reason": EXCLUDED_BELOW_MIN_RATING,
+                        "detail": f"rated {rating} below the requested {min_rating}",
+                    }
+                )
+                continue
         survivors.append(candidate)
 
     total = len(survivors)
@@ -289,6 +315,9 @@ def rank_candidates(
             labels.append("no_review_evidence")
             reasons.append("no review evidence was available")
         else:
+            if analysis.get("sampled_reviews") == 0:
+                labels.append("no_review_evidence")
+                reasons.append("aggregate rating exists, but no review text is available")
             confidence = _as_float(analysis.get("confidence")) or 0.0
             if confidence < 0.4:
                 labels.append("low_review_confidence")
@@ -329,11 +358,18 @@ def rank_candidates(
             )
         )
 
-    # Deterministic order: score, then the strength of the evidence behind it,
-    # then the rating base, then the id. Never random, never model-reordered.
+    # Deterministic order: weighted score, then review quality, then the strength
+    # of the evidence, then the rating count, then the ASIN. This makes review
+    # quality an explicit tie-breaker after the total weighted score and keeps
+    # ordering stable across repeated runs.
+    def review_quality(item: RankedCandidate) -> float:
+        quality = _as_float((reviews.get(item.parent_asin, {}) or {}).get("quality_score"))
+        return quality if quality is not None else NEUTRAL_PREFERENCE
+
     result.candidates.sort(
         key=lambda item: (
             -item.score,
+            -review_quality(item),
             -(_as_float((reviews.get(item.parent_asin, {})).get("confidence")) or 0.0),
             -(_as_float(item.candidate.get("rating_number")) or 0.0),
             item.parent_asin,

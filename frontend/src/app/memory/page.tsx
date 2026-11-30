@@ -96,7 +96,13 @@ function MemoryView() {
             return (
               <div className="field" key={key}>
                 <label htmlFor={`pref-${key}`}>{LABELS[key] ?? key}</label>
-                <input id={`pref-${key}`} value={drafts[key] ?? ""} placeholder={LIST_KEYS.includes(key) ? "comma, separated" : ""} onChange={(event) => setDrafts({ ...drafts, [key]: event.target.value })} />
+                <input
+                  id={`pref-${key}`}
+                  value={drafts[key] ?? ""}
+                  maxLength={key === "style_notes" ? 300 : undefined}
+                  placeholder={LIST_KEYS.includes(key) ? "comma, separated" : ""}
+                  onChange={(event) => setDrafts({ ...drafts, [key]: event.target.value })}
+                />
                 <div className="row-actions">
                   <button className="btn btn-primary" disabled={saving === key} onClick={() => void save(key)}>Save</button>
                   {item && <button className="btn" onClick={() => void forget(key)}>Forget</button>}

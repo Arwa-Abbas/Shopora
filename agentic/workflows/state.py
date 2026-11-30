@@ -91,6 +91,7 @@ class ShoppingState(TypedDict, total=False):
 
     # Memory output: what the Memory agent stored or forgot this turn
     memory_outcome: dict[str, Any]
+    memory_then_search: bool
 
     # Comparison output: side-by-side rows, winners and notes for products being compared
     comparison: dict[str, Any]

@@ -167,9 +167,14 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     # A plain statement of a preference ("I wear size M") is for the Memory agent, not a
     # search. Rules decide this even when the model says otherwise: storing something about a
     # person must never depend on a guess, and a request is never mistaken for a statement.
+    memory_then_search = False
     if decision.route in {"clarify", "smalltalk", "search", "recommend", "remember"}:
-        if memory_rules.extract(message):
-            if decision.route != "remember":
+        statements = memory_rules.extract(message)
+        if statements:
+            if memory_rules.is_request(message) and decision.route in {"search", "recommend"}:
+                memory_then_search = True
+                source = "memory_rules_mixed"
+            elif decision.route != "remember":
                 decision = decision.model_copy(
                     update={"route": "remember", "rationale": "states a preference"}
                 )
@@ -245,4 +250,5 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         "router_rationale": decision.rationale,
         "trace": trace.finish(message=f"routed to {decision.route}"),
         "degraded": degraded,
+        "memory_then_search": memory_then_search,
     }

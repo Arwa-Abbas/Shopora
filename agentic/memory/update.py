@@ -58,6 +58,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         trace.add("tool_succeeded", data={"tool": tool, "key": statement.key})
 
     status = "saved" if saved else "forgot" if forgotten else "refused" if refused else "nothing"
+    preferences = deps.memory.get(user_id) if saved or forgotten else None
     return {
         "memory_outcome": {
             "status": status,
@@ -65,5 +66,6 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
             "forgotten": forgotten,
             "refused": refused,
         },
+        "preferences": preferences,
         "trace": trace.finish(message=f"memory {status}: {len(saved)} saved"),
     }
