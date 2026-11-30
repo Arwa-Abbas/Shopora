@@ -45,10 +45,13 @@ PREFERENCE_MESSAGE = "Which shirt should I buy from the catalog?"
 # Required and optional agents (graph nodes) per route; any node outside both is an
 # over-activation. The Router must activate only the agents a query needs.
 EXPECTED_NODES: dict[str, dict[str, set[str]]] = {
-    "search": {"required": {"router", "catalog", "response"}, "optional": set()},
+    "search": {
+        "required": {"router", "catalog", "response"},
+        "optional": {"search_critic"},
+    },
     "recommend": {
         "required": {"router", "catalog", "budget", "review", "recommendation", "response"},
-        "optional": set(),
+        "optional": {"search_critic"},
     },
     "compare": {"required": {"router", "compare", "response"}, "optional": set()},
     "cart": {

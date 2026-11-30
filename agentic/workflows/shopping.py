@@ -115,6 +115,13 @@ def select_after_critic(state: ShoppingState) -> list[str] | str:
     return select_after_catalog(state)
 
 
+def select_after_catalog_search(state: ShoppingState) -> list[str] | str:
+    """Run the critic only when poor results have a valid retry."""
+    if search_critic_agent.needs_critique(state):
+        return CRITIC_NODE
+    return select_after_catalog(state)
+
+
 def select_after_catalog(state: ShoppingState) -> list[str] | str:
     """Conditional edge: fan out to the analysis agents only when ranking.
 
@@ -164,7 +171,16 @@ def build_shopping_graph(deps: AgentDeps, *, checkpointer: Any | None = None):
         {CART_APPROVAL_NODE: CART_APPROVAL_NODE, RESPONSE_NODE: RESPONSE_NODE},
     )
     builder.add_edge(CART_APPROVAL_NODE, RESPONSE_NODE)
-    builder.add_edge(CATALOG_NODE, CRITIC_NODE)
+    builder.add_conditional_edges(
+        CATALOG_NODE,
+        select_after_catalog_search,
+        {
+            CRITIC_NODE: CRITIC_NODE,
+            BUDGET_NODE: BUDGET_NODE,
+            REVIEW_NODE: REVIEW_NODE,
+            RESPONSE_NODE: RESPONSE_NODE,
+        },
+    )
     builder.add_conditional_edges(
         CRITIC_NODE,
         select_after_critic,

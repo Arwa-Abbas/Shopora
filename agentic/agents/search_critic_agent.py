@@ -111,6 +111,25 @@ def run(state: ShoppingState) -> dict[str, Any]:
     return update
 
 
+def needs_critique(state: ShoppingState) -> bool:
+    """Whether the critic should run for this catalog result."""
+    found = len(state.get("candidates", []) or [])
+    if found >= MIN_RESULTS:
+        return False
+    if "catalog_unavailable" in (state.get("degraded") or []):
+        return False
+
+    attempts = int(state.get("search_attempts", 0) or 0)
+    last = state.get("search_last_found")
+    if attempts and found > 0 and last is not None and found <= last:
+        return False
+    if attempts >= MAX_RETRIES:
+        return False
+
+    query, constraints = effective_search(state)
+    return plan_relaxation(query, constraints) is not None
+
+
 def effective_search(state: ShoppingState) -> tuple[str, dict[str, Any]]:
     """The query and constraints the catalog should use now.
 

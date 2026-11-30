@@ -66,6 +66,7 @@ def test_good_results_are_not_retried() -> None:
     assert len(seen) == 1
     assert not state.get("search_relaxations")
     assert "loosened" not in state["reply"]
+    assert "SearchCritic" not in {event["agent"] for event in state["trace"]}
 
 
 def test_retries_are_bounded_and_failure_is_reported_honestly() -> None:
