@@ -210,6 +210,86 @@ def build_comparison(
     if missing_reviews and len(missing_reviews) < len(products):
         notes.append(f"No review analysis for: {', '.join(missing_reviews)}.")
 
+    # A grounded overall verdict. It is produced only when every compared
+    # product has price, rating and review-quality data; missing evidence asks
+    # the shopper to choose, rather than guessing.
+    complete = [
+        i
+        for i, product in enumerate(products)
+        if prices[i] is not None
+        and ratings[i] is not None
+        and quality[i] is not None
+    ]
+    missing = [
+        _short(titles[i])
+        for i in range(len(products))
+        if i not in complete
+    ]
+
+    verdict: dict[str, Any]
+    if len(complete) < 2 or missing:
+        verdict = {
+            "status": "needs_data",
+            "missing": missing,
+        }
+    else:
+        compared_prices = [prices[i] for i in complete]
+        compared_ratings = [float(ratings[i]) for i in complete]
+        compared_quality = [float(quality[i]) for i in complete]
+        price_low, price_high = min(compared_prices), max(compared_prices)
+        rating_low, rating_high = min(compared_ratings), max(compared_ratings)
+        quality_low, quality_high = min(compared_quality), max(compared_quality)
+
+        def affordability(price: float) -> float:
+            if price_high == price_low:
+                return 1.0
+            return (price_high - price) / (price_high - price_low)
+
+        def normalized(value: float, low: float, high: float) -> float:
+            return 1.0 if high == low else (value - low) / (high - low)
+
+        scored = [
+            (
+                i,
+                0.35 * affordability(prices[i])
+                + 0.25 * normalized(float(ratings[i]), rating_low, rating_high)
+                + 0.40 * normalized(float(quality[i]), quality_low, quality_high),
+            )
+            for i in complete
+        ]
+        top_score = max(score for _, score in scored)
+        tops = [i for i, score in scored if abs(score - top_score) < 1e-9]
+
+        if len(tops) != 1:
+            verdict = {
+                "status": "tie",
+                "preferred_indices": tops,
+            }
+        else:
+            preferred = tops[0]
+            alternatives = [i for i in complete if i != preferred]
+            tradeoffs: list[str] = []
+            if cheapest is not None and cheapest != preferred:
+                tradeoffs.append(f"{titles[cheapest]} costs less")
+            if reviewed is not None and reviewed != preferred:
+                tradeoffs.append(f"{titles[reviewed]} has the more reliable review record")
+            elif winners["highest_rated"] is not None and winners["highest_rated"] != preferred:
+                tradeoffs.append(f"{titles[winners['highest_rated']]} has the higher rating")
+
+            summary = (
+                f"Based on price, rating, and review quality, "
+                f"{titles[preferred]} is the better value"
+            )
+            if tradeoffs and alternatives:
+                summary += "; " + "; ".join(tradeoffs) + "."
+            else:
+                summary += "."
+            verdict = {
+                "status": "winner",
+                "preferred_index": preferred,
+                "summary": summary,
+            }
+
     return {
         "status": "ok",
         "products": [
@@ -226,6 +306,7 @@ def build_comparison(
         "rows": rows,
         "winners": {key: value for key, value in winners.items() if value is not None},
         "notes": notes,
+        "verdict": verdict,
     }
 
 

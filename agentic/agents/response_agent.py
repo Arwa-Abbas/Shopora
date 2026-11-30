@@ -190,7 +190,33 @@ def _comparison_reply(state: ShoppingState) -> str:
     status = comparison.get("status")
     if status == "ok":
         products = comparison.get("products", [])
-        lines = [f"Here is a side-by-side of {len(products)} products."]
+        verdict = comparison.get("verdict") or {}
+        verdict_status = verdict.get("status")
+        if verdict_status == "winner":
+            lines = [verdict["summary"]]
+        elif verdict_status == "tie":
+            tied = [
+                products[i]["title"]
+                for i in verdict.get("preferred_indices", [])
+                if i < len(products)
+            ]
+            names = " and ".join(tied) if tied else "The products"
+            lines = [
+                f"{names} are tied on the available price, rating, and review evidence.",
+                "Which matters more to you: lower price, higher rating, "
+                "or stronger review evidence?",
+            ]
+        elif verdict_status == "needs_data":
+            missing = ", ".join(verdict.get("missing", []))
+            lines = [
+                "I do not have enough complete price, rating, or review data"
+                + (f" for {missing}" if missing else "")
+                + " to choose confidently.",
+                "Which factor matters most to you: lower price, higher rating, "
+                "or stronger reviews?",
+            ]
+        else:
+            lines = [f"Here is a side-by-side of {len(products)} products."]
         winners = comparison.get("winners", {})
         labels = {
             "cheapest": "Lowest price",

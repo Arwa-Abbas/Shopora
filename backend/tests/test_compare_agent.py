@@ -61,6 +61,24 @@ def test_missing_data_is_shown_not_invented():
     assert rows["Price"]["values"][2] == compare_agent.MISSING
     assert rows["Rating"]["values"][2] == compare_agent.MISSING
     assert any("No price" in note for note in comparison["notes"])
+    assert comparison["verdict"]["status"] == "needs_data"
+
+
+def test_clear_verdict_names_the_better_value():
+    out = compare_agent.run(_state("which is better?", SHOWN[:2]), _deps())
+    comparison = out["comparison"]
+    assert comparison["verdict"]["status"] in {"winner", "tie"}
+    if comparison["verdict"]["status"] == "winner":
+        assert "Based on price, rating, and review quality" in comparison["verdict"]["summary"]
+
+
+def test_tied_verdict_asks_what_the_user_cares_about():
+    tied = [
+        {**SHOWN[0], "parent_asin": "T1", "title": "Same One"},
+        {**SHOWN[0], "parent_asin": "T2", "title": "Same Two"},
+    ]
+    out = compare_agent.run(_state("which should I prefer?", tied), _deps())
+    assert out["comparison"]["verdict"]["status"] == "tie"
 
 
 def test_position_out_of_range_is_reported():
@@ -136,7 +154,8 @@ def test_comparison_runs_through_the_graph_without_catalog_search():
     )
     assert state["route"] == "compare"
     assert calls == []  # compare must not trigger a catalog search
-    assert "side-by-side" in state["reply"]
+    assert "Based on price, rating, and review quality" in state["reply"]
+    assert "better value" in state["reply"]
     assert "Lowest price" in state["reply"]
     nodes = {e["node"] for e in state["trace"]}
     assert "compare" in nodes and "budget" not in nodes and "catalog" not in nodes
