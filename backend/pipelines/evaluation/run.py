@@ -31,6 +31,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from dotenv import load_dotenv
+
+load_dotenv()
 
 import anyio
 from langgraph.checkpoint.memory import MemorySaver

@@ -111,24 +111,27 @@ class GeminiProvider(LLMProvider):
         if agent:
             self._trace_context["agent"] = agent
 
+    
     def _get_langfuse(self) -> Any | None:
         if not self._langfuse_configured:
             return None
+
         if self._langfuse is not None:
             return self._langfuse
-        try:
-            from langfuse import Langfuse
 
-            host = os.getenv("LANGFUSE_BASE_URL", "").strip() or None
-            self._langfuse = Langfuse(
-                public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
-                secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),
-                host=host,
-                enabled=True,
-            )
+        try:
+            from langfuse import get_client
+
+            self._langfuse = get_client()
+
         except Exception:
-            # Tracing must never break a provider call or the app.
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Failed to initialize Langfuse"
+            )
             self._langfuse = None
+
         return self._langfuse
 
     @staticmethod
@@ -452,9 +455,14 @@ class GeminiProvider(LLMProvider):
         }
 
     # -- LLMProvider ---------------------------------------------------------
-
+    
     def generate_text(
-        self, *, system: str, user: str, temperature: float, max_output_tokens: int
+        self,
+        *,
+        system: str,
+        user: str,
+        temperature: float,
+        max_output_tokens: int,
     ) -> LLMResult:
         payload = self._payload(
             system=system,
@@ -462,13 +470,65 @@ class GeminiProvider(LLMProvider):
             temperature=temperature,
             max_output_tokens=max_output_tokens,
         )
-        body = self._post(payload)
-        return LLMResult(
-            text=self._first_text(body),
-            usage=self._usage(body),
-            provider=self.name,
-            model=self.model,
+
+        langfuse = self._get_langfuse()
+
+        if langfuse is None:
+            body = self._post(payload)
+
+            return LLMResult(
+                text=self._first_text(body),
+                usage=self._usage(body),
+                provider=self.name,
+                model=self.model,
+            )
+
+        capture_content = (
+            os.getenv("LANGFUSE_CAPTURE_CONTENT", "false").strip().lower()
+            in {"true", "1", "yes"}
         )
+
+        observation_kwargs = {
+            "as_type": "generation",
+            "name": "gemini.generate_text",
+            "model": self.model,
+            "model_parameters": {
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
+            },
+        }
+
+        if capture_content:
+            observation_kwargs["input"] = {
+                "system": system,
+                "user": user,
+            }
+
+        with langfuse.start_as_current_observation(
+            **observation_kwargs
+        ) as generation:
+            body = self._post(payload)
+
+            result = LLMResult(
+                text=self._first_text(body),
+                usage=self._usage(body),
+                provider=self.name,
+                model=self.model,
+            )
+
+            update_kwargs = {
+                "usage_details": {
+                    "input": result.usage.input_tokens,
+                    "output": result.usage.output_tokens,
+                },
+            }
+
+            if capture_content:
+                update_kwargs["output"] = result.text
+
+            generation.update(**update_kwargs)
+
+        return result
 
     def generate_json(
         self,

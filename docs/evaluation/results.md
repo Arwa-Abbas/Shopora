@@ -1,22 +1,27 @@
 # Evaluation results
 
-Generated 2026-11-30 21:47 UTC · catalog of 3 products · LLM enabled
+Generated 2026-11-30 23:01 UTC · catalog of 826,053 products · LLM enabled
 
 ## Summary against the proposal's criteria
 
 | Criterion | Result |
 |---|---|
-| Product retrieval relevance | Precision@5 0.0%, Recall@5 (capped) 0.0% |
-| Recommendation quality | n/a of 0 picks satisfy every stated constraint |
+| Product retrieval relevance | Precision@5 98.3%, Recall@5 (capped) 98.3% |
+| Recommendation quality | 100.0% of 25 picks satisfy every stated constraint |
 | Routing accuracy | route 100.0%, route and agents 100.0% (0 over-activations) |
 | Tool execution accuracy | 100.0% (17 MCP calls) |
 | Memory consistency | 100.0% of 13 checks |
-| Task completion rate | 37.5% of 8 tasks |
-| Response time | search p50 2396.2 ms, recommend p50 1188.8 ms (enabled) |
+| Task completion rate | 90.0% of 10 tasks |
+| Response time | search p50 1929.9 ms, recommend p50 2128.5 ms (enabled) |
 
 ## Langfuse LLM usage and cost
 
-Langfuse not configured; cost not measured
+| Route | Calls | Input tokens | Output tokens | Estimated cost (Langfuse) |
+|---|---|---|---|---|
+| compare | 1 | 493 | 86 | not reported |
+| recommend | 12 | 15624 | 1922 | not reported |
+| search | 2 | 1484 | 149 | not reported |
+| **Total** | 15 | 17601 | 2157 | not reported |
 
 ## 1. Retrieval relevance
 
@@ -24,28 +29,28 @@ Path: Catalog agent -> MCP search_products (lexical full-text search). Relevance
 
 | Query | Relevant in top 5 | Relevant in catalog | P@5 | R@5 |
 |---|---|---|---|---|
-| running shoes | 0/0 | 1 | 0.0% | 0.0% |
-| summer dress | 0/0 | 0 | 0.0% | n/a |
-| leather wallet | 0/0 | 0 | 0.0% | n/a |
-| women's jeans | 0/0 | 0 | 0.0% | n/a |
-| winter jacket | 0/0 | 1 | 0.0% | 0.0% |
-| sunglasses | 0/0 | 0 | 0.0% | n/a |
-| backpack | 0/0 | 0 | 0.0% | n/a |
-| wrist watch | 0/0 | 0 | 0.0% | n/a |
-| wool socks | 0/0 | 0 | 0.0% | n/a |
-| yoga leggings | 0/0 | 0 | 0.0% | n/a |
-| baseball cap | 0/0 | 0 | 0.0% | n/a |
-| handbag | 0/0 | 1 | 0.0% | 0.0% |
+| running shoes | 5/5 | 10197 | 100.0% | 100.0% |
+| summer dress | 5/5 | 120244 | 100.0% | 100.0% |
+| leather wallet | 5/5 | 5277 | 100.0% | 100.0% |
+| women's jeans | 4/5 | 14735 | 80.0% | 80.0% |
+| winter jacket | 5/5 | 26047 | 100.0% | 100.0% |
+| sunglasses | 5/5 | 19866 | 100.0% | 100.0% |
+| backpack | 5/5 | 2587 | 100.0% | 100.0% |
+| wrist watch | 5/5 | 27188 | 100.0% | 100.0% |
+| wool socks | 5/5 | 16505 | 100.0% | 100.0% |
+| yoga leggings | 5/5 | 28390 | 100.0% | 100.0% |
+| baseball cap | 5/5 | 42645 | 100.0% | 100.0% |
+| handbag | 5/5 | 27053 | 100.0% | 100.0% |
 
 ## 2. Recommendation quality
 
 | Request | Picks | Violations |
 |---|---|---|
-| Which dress should I buy under $40 from the catalog? | 0 | no picks (nothing fit) |
-| Which shoes should I buy under $60 from the catalog? | 0 | no picks (nothing fit) |
-| Which watch band should I buy under $15 from the catalog? | 0 | no picks (nothing fit) |
-| What jeans do you recommend rated 4 stars or more from the catalog? | 0 | no picks (nothing fit) |
-| Which bag should I buy under $30 rated 4 stars or more from the catalog? | 0 | no picks (nothing fit) |
+| Which dress should I buy under $40 from the catalog? | 5 | 0 |
+| Which shoes should I buy under $60 from the catalog? | 5 | 0 |
+| Which watch band should I buy under $15 from the catalog? | 5 | 0 |
+| What jeans do you recommend rated 4 stars or more from the catalog? | 5 | 0 |
+| Which bag should I buy under $30 rated 4 stars or more from the catalog? | 5 | 0 |
 | Which shirt should I buy from the catalog? (stored budget $30) | 0 | no picks (nothing fit) |
 
 ## 3. Routing accuracy
@@ -109,12 +114,14 @@ Valid calls succeeded: 100.0%. Invalid calls refused cleanly: 100.0%. Tools exer
 
 | Task | Result |
 |---|---|
-| Search the catalog | FAILED · 0 results |
+| Search the catalog | completed |
 | Recommend with budget and review analysis | FAILED · 0 picks |
-| Compare two shown products | FAILED · not_found |
-| Cart: change is proposed and the run pauses | FAILED · pending approval |
+| Compare two shown products | completed |
+| Cart: change is proposed and the run pauses | completed |
 | Cart: nothing changes before approval | completed |
-| Save an item from chat | FAILED |
+| Cart: approving applies the change | completed |
+| Cart: declining leaves the cart unchanged | completed |
+| Save an item from chat | completed |
 | Remember a preference from chat | completed |
 | Smalltalk gets a reply without searching | completed |
 | Live web discovery returns store links | skipped |
@@ -125,14 +132,14 @@ LLM: enabled. Wall time per chat turn including database access.
 
 | Route | Turns | Mean | p50 | p95 | Max |
 |---|---|---|---|---|---|
-| search | 9 | 2445.4 ms | 2396.2 ms | 2951.8 ms | 2951.8 ms |
-| recommend | 9 | 1206.3 ms | 1188.8 ms | 1465.4 ms | 1465.4 ms |
+| search | 9 | 1950.3 ms | 1929.9 ms | 2892.0 ms | 2892.0 ms |
+| recommend | 9 | 2310.2 ms | 2128.5 ms | 3519.6 ms | 3519.6 ms |
 
 Mean time per agent:
 
-- budget: 0.0 ms
-- catalog: 5.9 ms
-- recommendation: 0.0 ms
-- response: 599.7 ms
-- review: 0.0 ms
-- router: 1168.7 ms
+- budget: 0.1 ms
+- catalog: 429.3 ms
+- recommendation: 965.0 ms
+- response: 351.7 ms
+- review: 5.9 ms
+- router: 845.9 ms
