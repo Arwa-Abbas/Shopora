@@ -15,7 +15,7 @@ import {
   type Recommendation,
   type ReviewAnalysis,
 } from "@/components/chat-store";
-import { describeTraceEvent } from "@/components/agent-trace";
+import { describeTraceEvent, traceSummary } from "@/components/agent-trace";
 import { ProductThumb } from "@/components/product-thumb";
 import { RichText } from "@/components/rich-text";
 import { SaveButton } from "@/components/save-button";
@@ -149,14 +149,14 @@ function ProductResults({ candidates }: { candidates: ChatCandidate[] }) {
       <div className="chat-result-grid">
         {candidates.map((item) => (
           <article className="chat-result" key={item.parent_asin}>
-            <div
-              className="chat-result-image"
-              style={item.image_url ? { backgroundImage: `url(${item.image_url})` } : undefined}
-              role="img"
-              aria-label={item.title}
-            >
-              {!item.image_url && <span>No image</span>}
-            </div>
+            {item.image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img className="chat-result-image" src={item.image_url} alt={item.title} />
+            ) : (
+              <div className="chat-result-image" role="img" aria-label={item.title}>
+                <span>No image</span>
+              </div>
+            )}
             <div className="chat-result-body">
               <strong title={item.title}>{item.title}</strong>
               {item.store && <span className="chat-result-store">{item.store}</span>}
@@ -479,7 +479,13 @@ function Message({ message, live }: { message: ChatMessage; live: boolean }) {
         {!isUser && message.pending && <ApprovalCard pending={message.pending} live={live} />}
         {!isUser && message.approval && <ApprovalCard pending={message.approval.pending} resolution={message.approval.resolution} live={false} />}
         {!isUser && message.trace && message.trace.length > 0 && <details className="chat-trace-details">
-          <summary>View agent steps <span>{message.trace.length} events</span></summary>
+          <summary>
+            <span>Agent trace</span>
+            <small>{(() => {
+              const summary = traceSummary(message.trace ?? []);
+              return `${summary.steps} ${summary.steps === 1 ? "step" : "steps"} · ${Math.round(summary.totalMs)} ms`;
+            })()}</small>
+          </summary>
           <ol>{message.trace.map((event, index) => <li key={`${event.timestamp}-${index}`}><strong>{describeTraceEvent(event)}</strong><small>{event.agent}{event.duration_ms != null ? ` · ${Math.round(event.duration_ms)} ms` : ""}</small></li>)}</ol>
         </details>}
         {!isUser && message.route === "recommend" && message.recommendation ? (

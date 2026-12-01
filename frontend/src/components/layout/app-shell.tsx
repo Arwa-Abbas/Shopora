@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isDiscover = pathname === "/discover";
   const [historyOpen, setHistoryOpen] = useState(false);
   const [navCollapsed, setNavCollapsed] = useState(false);
-  const [traceOpen, setTraceOpen] = useState(true);
+  const [traceOpen, setTraceOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [themeReady, setThemeReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -83,14 +83,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     const saved = window.localStorage.getItem("shopora-theme");
     const frame = window.requestAnimationFrame(() => {
       if (saved === "dark" || saved === "light") setTheme(saved);
-      if (window.localStorage.getItem("shopora-trace") === "off") setTraceOpen(false);
+      setTraceOpen(window.localStorage.getItem("shopora-trace") === "on");
       setThemeReady(true);
     });
     // The Settings page changes the theme and the default trace panel through this event.
     const onPrefs = () => {
       const next = window.localStorage.getItem("shopora-theme");
       if (next === "dark" || next === "light") setTheme(next);
-      setTraceOpen(window.localStorage.getItem("shopora-trace") !== "off");
+      setTraceOpen(window.localStorage.getItem("shopora-trace") === "on");
     };
     window.addEventListener("shopora-prefs", onPrefs);
     return () => {

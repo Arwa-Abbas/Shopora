@@ -43,6 +43,7 @@ export function describeTraceEvent(event: TraceEvent): string {
                   : "";
       return `Routed to ${route}${how}`;
     }
+
     case "node_started":
       return `${event.agent} started`;
     case "node_completed":
@@ -108,6 +109,13 @@ export function describeTraceEvent(event: TraceEvent): string {
     default:
       return event.event_type.replace(/_/g, " ");
   }
+}
+
+export function traceSummary(trace: TraceEvent[]): { steps: number; totalMs: number } {
+  return {
+    steps: trace.length,
+    totalMs: trace.reduce((total, event) => total + (event.duration_ms ?? 0), 0),
+  };
 }
 
 /** The small grey line under each event: who did it, on what, how long. */
