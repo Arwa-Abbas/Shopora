@@ -186,6 +186,19 @@ def test_search_rejects_inverted_price_range(monkeypatch) -> None:
     assert "min_price" in result.content[0].text
 
 
+def test_thumbnail_prefers_the_larger_discover_image_variant() -> None:
+    product = SimpleNamespace(
+        images=[
+            SimpleNamespace(
+                thumb_url="https://example.test/thumb.jpg",
+                large_url="https://example.test/large.jpg",
+                hi_res_url="https://example.test/hi-res.jpg",
+            )
+        ]
+    )
+    assert tools._thumbnail(product) == "https://example.test/large.jpg"
+
+
 def test_get_product_details_truncates_long_text_and_reports_missing(monkeypatch) -> None:
     monkeypatch.setattr(
         tools, "get_product", lambda _db, asin: _product(asin) if asin == "B000TEST01" else None

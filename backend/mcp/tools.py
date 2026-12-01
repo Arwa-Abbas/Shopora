@@ -132,7 +132,13 @@ def _truncate(value: str | None, limit: int) -> str | None:
 
 def _thumbnail(product: Any) -> str | None:
     for image in getattr(product, "images", None) or []:
-        url = getattr(image, "thumb_url", None) or getattr(image, "large_url", None)
+        url = getattr(image, "large_url", None)
+        if url:
+            return url
+        url = getattr(image, "hi_res_url", None)
+        if url:
+            return url
+        url = getattr(image, "thumb_url", None)
         if url:
             return url
     return None

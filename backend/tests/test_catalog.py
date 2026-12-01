@@ -37,8 +37,8 @@ def _demo_product() -> Product:
             position=0,
             variant="MAIN",
             thumb_url="https://example.test/thumb.jpg",
-            large_url=None,
-            hi_res_url=None,
+            large_url="https://example.test/large.jpg",
+            hi_res_url="https://example.test/hi-res.jpg",
         )
     ]
     return product
@@ -93,6 +93,7 @@ def test_catalog_products_endpoint_returns_validated_page(monkeypatch) -> None:
     assert response.query == "shoe"
     assert response.items[0].parent_asin == "TEST-SHOE"
     assert response.items[0].images[0].thumb_url.endswith("thumb.jpg")
+    assert response.items[0].images[0].large_url.endswith("large.jpg")
 
 
 def test_catalog_rejects_inverted_price_range() -> None:
