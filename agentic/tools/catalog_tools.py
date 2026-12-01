@@ -51,7 +51,13 @@ def to_candidate(product: Any, *, rank: int, constraints: dict[str, Any]) -> dic
     images = getattr(product, "images", []) or []
     thumb = None
     for image in images:
-        thumb = getattr(image, "thumb_url", None) or getattr(image, "large_url", None)
+        thumb = getattr(image, "large_url", None)
+        if thumb:
+            break
+        thumb = getattr(image, "hi_res_url", None)
+        if thumb:
+            break
+        thumb = getattr(image, "thumb_url", None)
         if thumb:
             break
     candidate = {
