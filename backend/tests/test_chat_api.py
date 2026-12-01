@@ -98,6 +98,28 @@ def test_search_turn_returns_reply_candidates_and_trace(client) -> None:
     assert {event["run_id"] for event in body["trace"]} == {body["run_id"]}
 
 
+def test_named_product_zero_results_returned_by_chat(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_build_deps(_db, *, provider=None, max_results=8, **_unused):
+        return AgentDeps(
+            search_catalog=lambda *_: ([], 0),
+            provider=None,
+            max_results=max_results,
+            search_web=lambda _query, _limit: [],
+        )
+
+    monkeypatch.setattr(chat_api, "build_deps", fake_build_deps)
+    response = client.post("/api/chat", json={"message": "show me sneakers zorbonix"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["route"] == "search"
+    assert body["candidates"] == []
+    assert body["choices"] == []
+    assert "zorbonix" in body["reply"].lower()
+    assert "couldn't find" in body["reply"].lower()
+    assert "search the web" in body["reply"].lower()
+
+
 def test_both_turns_are_persisted(client) -> None:
     client.post("/api/chat", json={"message": "running shoes"})
     roles = [entry["role"] for entry in client.stored]

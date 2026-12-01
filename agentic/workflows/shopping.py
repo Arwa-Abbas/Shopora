@@ -88,6 +88,13 @@ def select_after_router(state: ShoppingState) -> str:
     if route in CATALOG_ROUTES:
         if state.get("memory_then_search"):
             return MEMORY_NODE
+        override = state.get("search_override") or {}
+        if (
+            override.get("refinement")
+            and not override.get("fallback")
+            and state.get("previous_candidates")
+        ):
+            return RESPONSE_NODE
         return CATALOG_NODE
     if route == "cart":
         return CART_PREPARE_NODE

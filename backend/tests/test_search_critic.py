@@ -84,6 +84,9 @@ def test_retries_are_bounded_and_failure_is_reported_honestly() -> None:
     state = run_turn(deps, message="show me very long pastel summer maxi dress", session_id="c3")
     assert len(seen) == 1
     assert state["candidates"] == []
+    assert 'anything called "very long pastel summer maxi dress"' in state["reply"]
+    assert "search the web" in state["reply"]
+    assert "try different wording" not in state["reply"].lower()
 
 
 def test_a_broken_catalog_is_not_retried() -> None:

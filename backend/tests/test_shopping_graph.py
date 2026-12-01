@@ -96,6 +96,112 @@ def test_search_route_calls_catalog_and_returns_grounded_candidates() -> None:
     assert "40" not in query
 
 
+def test_cheaper_refinement_sorts_previous_candidates_without_catalog() -> None:
+    calls: list[str] = []
+
+    def search(query: str, constraints: dict[str, Any], limit: int):
+        calls.append(query)
+        return [dict(PRODUCTS[0])], 1
+
+    previous = [
+        {**PRODUCTS[0], "parent_asin": "expensive", "title": "Expensive shoe", "historical_price": 90.0},
+        {**PRODUCTS[0], "parent_asin": "cheap", "title": "Cheap shoe", "historical_price": 30.0},
+    ]
+    deps = AgentDeps(search_catalog=search, provider=None, max_results=5)
+    state = run_turn(
+        deps,
+        message="cheaper ones",
+        session_id="refine-cheaper",
+        previous_candidates=previous,
+    )
+
+    assert calls == []
+    assert state["route"] == "search"
+    assert [item["parent_asin"] for item in state["candidates"]] == ["cheap", "expensive"]
+    assert "previous results" in state["reply"].lower()
+
+
+def test_higher_rating_refinement_sorts_previous_candidates_without_catalog() -> None:
+    calls: list[str] = []
+    previous = [
+        {**PRODUCTS[0], "parent_asin": "low", "average_rating": 3.5},
+        {**PRODUCTS[0], "parent_asin": "high", "average_rating": 4.8},
+        {**PRODUCTS[0], "parent_asin": "unknown", "average_rating": None},
+    ]
+    deps = AgentDeps(
+        search_catalog=lambda *_: calls.append("called") or ([], 0),
+        provider=None,
+    )
+    state = run_turn(
+        deps,
+        message="higher rating please",
+        session_id="refine-rating",
+        previous_candidates=previous,
+    )
+
+    assert calls == []
+    assert [item["parent_asin"] for item in state["candidates"]] == ["high", "low"]
+
+
+def test_more_expensive_refinement_sorts_previous_candidates_descending() -> None:
+    previous = [
+        {**PRODUCTS[0], "parent_asin": "low", "historical_price": 20.0},
+        {**PRODUCTS[0], "parent_asin": "high", "historical_price": 80.0},
+    ]
+    deps = AgentDeps(
+        search_catalog=lambda *_: (_ for _ in()).throw(AssertionError("catalog called")),
+        provider=None,
+    )
+    state = run_turn(
+        deps,
+        message="more expensive",
+        session_id="refine-expensive",
+        previous_candidates=previous,
+    )
+
+    assert [item["parent_asin"] for item in state["candidates"]] == ["high", "low"]
+
+
+def test_refinement_with_no_usable_previous_values_says_nothing_matched() -> None:
+    previous = [
+        {**PRODUCTS[0], "parent_asin": "unknown", "historical_price": None, "price_unknown": True},
+    ]
+    deps = AgentDeps(
+        search_catalog=lambda *_: (_ for _ in()).throw(AssertionError("catalog called")),
+        provider=None,
+    )
+    state = run_turn(
+        deps,
+        message="cheaper ones",
+        session_id="refine-empty",
+        previous_candidates=previous,
+    )
+
+    assert state["candidates"] == []
+    assert "nothing in the previous results matched" in state["reply"].lower()
+    assert "search again" in state["reply"].lower()
+
+
+def test_refinement_without_previous_candidates_falls_back_to_catalog() -> None:
+    calls: list[str] = []
+    deps = AgentDeps(
+        search_catalog=lambda query, *_: calls.append(query) or ([dict(PRODUCTS[0])], 1),
+        provider=None,
+    )
+    state = run_turn(
+        deps,
+        message="cheaper ones",
+        session_id="refine-fallback",
+        history=[
+            {"role": "user", "content": "running shoes"},
+            {"role": "assistant", "content": "Here are options.", "route": "search"},
+        ],
+    )
+
+    assert calls
+    assert "no previous results" in state["reply"].lower()
+
+
 def test_cart_route_skips_the_catalog_entirely() -> None:
     search = fake_search()
     deps = AgentDeps(search_catalog=search, provider=None, max_results=5)
@@ -121,13 +227,76 @@ def test_clarify_route_asks_instead_of_searching() -> None:
     assert "looking for" in state["reply"].lower()
 
 
+def test_preference_question_reads_memory_without_catalog_or_web() -> None:
+    catalog_calls: list[str] = []
+    web_calls: list[str] = []
+
+    def search(query: str, constraints: dict[str, Any], limit: int) -> tuple[list[dict[str, Any]], int]:
+        catalog_calls.append(query)
+        return [], 0
+
+    def search_web(query: str, limit: int) -> list[dict[str, Any]]:
+        web_calls.append(query)
+        return []
+
+    from agentic.memory.store import MemoryTools
+
+    memory = MemoryTools(
+        get=lambda _user_id: {"colors": ["black", "navy"]},
+        remember=lambda _user_id, _key, value: value,
+        forget=lambda _user_id, _key: True,
+    )
+    deps = AgentDeps(
+        search_catalog=search,
+        search_web=search_web,
+        memory=memory,
+        provider=None,
+        max_results=5,
+    )
+
+    state = run_turn(
+        deps,
+        message="what are my favourite colors",
+        session_id="memory-read",
+        user_id="u1",
+    )
+
+    assert state["route"] == "remember"
+    assert catalog_calls == []
+    assert web_calls == []
+    assert "black" in state["reply"]
+    assert "navy" in state["reply"]
+
+
 # -- grounding ---------------------------------------------------------------
 
 
 def test_no_matches_reply_suggests_relaxing_a_stated_constraint() -> None:
     state = run_turn(deps_without_llm(found=[]), message="gold boots under $5", session_id="s4")
     assert state["candidates"] == []
-    assert "budget" in state["reply"].lower()
+    assert "gold boots" in state["reply"].lower()
+    assert "catalog" in state["reply"].lower()
+    assert "search the web" in state["reply"].lower()
+    assert "try different wording" not in state["reply"].lower()
+
+
+def test_named_product_zero_results_bypasses_source_choice_and_names_the_query() -> None:
+    search = fake_search(found=[])
+    state = run_turn(
+        AgentDeps(
+            search_catalog=search,
+            provider=None,
+            max_results=5,
+            search_web=lambda _query, _limit: [],
+        ),
+        message="show me sneakers zorbonix",
+        session_id="zorbonix",
+    )
+    assert state["route"] == "search"
+    assert state["choices"] == []
+    assert "zorbonix" in state["reply"].lower()
+    assert "couldn't find" in state["reply"].lower()
+    assert "search the web" in state["reply"].lower()
 
 
 def test_reply_never_invents_a_price_when_the_dataset_lacks_one() -> None:
