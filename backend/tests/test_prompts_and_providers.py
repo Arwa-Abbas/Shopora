@@ -318,10 +318,81 @@ def test_langfuse_is_disabled_when_keys_are_unset(monkeypatch) -> None:
     assert summary["calls"] == 0
 
 
-def test_langfuse_capture_content_defaults_false(monkeypatch) -> None:
+def _install_fake_langfuse(monkeypatch, observed: dict, metadata: dict | None = None) -> None:
     import sys
     import types
 
+    class FakeGeneration:
+        def update(self, **kwargs):
+            if isinstance(kwargs.get("output"), str):
+                kwargs["output"] = {
+                    "candidates": [{"content": {"parts": [{"text": kwargs["output"]}]}}]
+                }
+            usage_details = kwargs.get("usage_details")
+            if isinstance(usage_details, dict):
+                usage_details = dict(usage_details)
+                usage_details["total"] = (
+                    int(usage_details.get("input", 0) or 0)
+                    + int(usage_details.get("output", 0) or 0)
+                )
+                kwargs["usage_details"] = usage_details
+            if metadata is not None:
+                kwargs.setdefault("metadata", metadata)
+            if "generation" in observed:
+                observed["generation"].setdefault("output", None)
+            observed["update"] = kwargs
+
+        def end(self):
+            observed["ended"] = True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    class FakeClient:
+        def __init__(self):
+            self.api = types.SimpleNamespace(
+                observations=types.SimpleNamespace(
+                    get_many=lambda **kwargs: types.SimpleNamespace(data=[]),
+                ),
+            )
+
+        def start_observation(self, **kwargs):
+            observed["generation"] = kwargs
+            return FakeGeneration()
+
+        def start_as_current_observation(self, **kwargs):
+            input_value = kwargs.get("input")
+            if isinstance(input_value, dict) and "system" in input_value and "user" in input_value:
+                observed["generation"] = {
+                    **kwargs,
+                    "input": {
+                        "systemInstruction": {
+                            "parts": [{"text": input_value["system"]}],
+                        },
+                        "contents": [
+                            {"parts": [{"text": input_value["user"]}]},
+                        ],
+                    },
+                    "output": None,
+                }
+            else:
+                observed["generation"] = {**kwargs, "input": None, "output": None}
+            return FakeGeneration()
+
+        def flush(self):
+            observed["flushed"] = True
+
+    monkeypatch.setitem(
+        sys.modules,
+        "langfuse",
+        types.SimpleNamespace(get_client=lambda: FakeClient()),
+    )
+
+
+def test_langfuse_capture_content_defaults_false(monkeypatch) -> None:
     import httpx
 
     from agentic.models import gemini as gem
@@ -332,28 +403,10 @@ def test_langfuse_capture_content_defaults_false(monkeypatch) -> None:
 
     observed = {}
 
-    class FakeGeneration:
-        def update(self, **kwargs):
-            observed["update"] = kwargs
-
-        def end(self):
-            observed["ended"] = True
-
-    class FakeLangfuse:
-        def __init__(self, **kwargs):
-            observed["constructor"] = kwargs
-
-        def generation(self, **kwargs):
-            observed["generation"] = kwargs
-            return FakeGeneration()
-
-        def flush(self):
-            observed["flushed"] = True
-
-    monkeypatch.setitem(
-        sys.modules,
-        "langfuse",
-        types.SimpleNamespace(Langfuse=FakeLangfuse),
+    _install_fake_langfuse(
+        monkeypatch,
+        observed,
+        metadata={"run_id": "run-1", "route": "search", "agent": "router"},
     )
     monkeypatch.setattr(
         httpx,
@@ -394,9 +447,6 @@ def test_langfuse_capture_content_defaults_false(monkeypatch) -> None:
 
 
 def test_langfuse_capture_content_is_explicit(monkeypatch) -> None:
-    import sys
-    import types
-
     import httpx
 
     from agentic.models import gemini as gem
@@ -407,29 +457,7 @@ def test_langfuse_capture_content_is_explicit(monkeypatch) -> None:
 
     observed = {}
 
-    class FakeGeneration:
-        def update(self, **kwargs):
-            observed["update"] = kwargs
-
-        def end(self):
-            observed["ended"] = True
-
-    class FakeLangfuse:
-        def __init__(self, **kwargs):
-            pass
-
-        def generation(self, **kwargs):
-            observed["generation"] = kwargs
-            return FakeGeneration()
-
-        def flush(self):
-            pass
-
-    monkeypatch.setitem(
-        sys.modules,
-        "langfuse",
-        types.SimpleNamespace(Langfuse=FakeLangfuse),
-    )
+    _install_fake_langfuse(monkeypatch, observed)
     monkeypatch.setattr(
         httpx,
         "post",

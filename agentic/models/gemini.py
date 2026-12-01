@@ -339,13 +339,13 @@ class GeminiProvider(LLMProvider):
         )
         if langfuse is not None:
             try:
-                generation = langfuse.generation(
-                    trace_id=trace_id,
+                generation = langfuse.start_observation(
+                    as_type="generation",
                     name=f"gemini-{agent}",
                     model=self.model,
                     metadata=metadata,
                     input=payload if capture_content else None,
-                    output=None,
+                    trace_context={"trace_id": trace_id},
                 )
             except Exception:
                 generation = None
