@@ -301,7 +301,7 @@ def test_recommendation_and_review_prompts_are_versioned() -> None:
     prompts = load_all()
     assert {"recommendation", "review_summary"} <= set(prompts)
     assert prompts["recommendation"].version
-    assert prompts["router"].version == "1.5.0"
+    assert prompts["router"].version == "1.7.0"
 
 
 @pytest.fixture(autouse=True)
