@@ -15,13 +15,13 @@ export default function SettingsPage() {
   const { user, logout } = useAuth();
   const router = useRouter();
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [trace, setTrace] = useState(true);
+  const [trace, setTrace] = useState(false);
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       setTheme(window.localStorage.getItem("shopora-theme") === "dark" ? "dark" : "light");
-      setTrace(window.localStorage.getItem("shopora-trace") !== "off");
+      setTrace(window.localStorage.getItem("shopora-trace") === "on");
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
