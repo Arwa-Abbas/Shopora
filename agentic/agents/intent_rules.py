@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from agentic.memory.extract import extract_read_request
+
 # Explicit, auditable keyword sets. Order of checks matters: cart and compare
 # are narrow intents and are tested before the broad search intent.
 _CART_TERMS = (
@@ -387,6 +389,22 @@ def classify(message: str) -> RuleDecision:
     if not text:
         return RuleDecision(route="clarify", rationale="empty message")
 
+    if extract_refinement(text):
+        return RuleDecision(
+            route="search",
+            search_query=build_search_query(text),
+            constraints=extract_constraints(text),
+            rationale="refine previously shown candidates",
+        )
+
+    if extract_read_request(text):
+        return RuleDecision(
+            route="remember",
+            search_query="",
+            constraints={},
+            rationale="stored preference question",
+        )
+
     if _contains(lowered, _CART_TERMS):
         return RuleDecision(route="cart", rationale="cart keyword present")
 
@@ -454,8 +472,13 @@ def classify(message: str) -> RuleDecision:
 _FOLLOW_UP_TERMS = (
     "another",
     "cheaper",
+    "lower price",
+    "more expensive",
+    "higher rating",
     "different",
     "higher rated",
+    "best rated",
+    "top rated",
     "more like",
     "more options",
     "similar",
@@ -463,6 +486,7 @@ _FOLLOW_UP_TERMS = (
     "them",
     "ones",
 )
+
 _GENERIC_FOLLOW_UP_WORDS = frozenset(
     {
         "another",
@@ -481,6 +505,17 @@ _GENERIC_FOLLOW_UP_WORDS = frozenset(
     }
 )
 
+def extract_refinement(message: str) -> str | None:
+    """Identify an ordering refinement of candidates already shown to the shopper."""
+    text = re.sub(r"\b(?:please|thanks|thank you)\b", " ", (message or "").lower(), flags=re.IGNORECASE)
+    text = " ".join(text.split())
+    if re.search(r"\b(?:best rated|higher rating|higher rated|top rated)\b", text):
+        return "rating_desc"
+    if re.search(r"\b(?:more expensive|price descending|most expensive)\b", text):
+        return "price_desc"
+    if re.search(r"\b(?:cheaper|lower price|least expensive)\b", text):
+        return "price_asc"
+    return None
 
 def is_follow_up(message: str) -> bool:
     lowered = message.lower()

@@ -18,6 +18,7 @@ from agentic.agents import cart_rules
 from agentic.agents.intent_rules import (
     RuleDecision,
     classify_with_history,
+    extract_refinement,
     is_follow_up,
     mentions_catalog_source,
     mentions_web_source,
@@ -32,6 +33,28 @@ from agentic.workflows.state import CATALOG_ROUTES, ROUTES, ShoppingState
 
 NODE = "router"
 AGENT = "RouterAgent"
+
+_GENERIC_PRODUCT_WORDS = frozenset({
+    "shoe", "shoes", "sneaker", "sneakers", "boot", "boots", "sandal", "sandals",
+    "heel", "heels", "loafer", "loafers", "trainer", "trainers", "dress", "dresses",
+    "gown", "gowns", "shirt", "shirts", "tshirt", "t-shirt", "tee", "top", "tops",
+    "blouse", "sweater", "hoodie", "hoodies", "sweatshirt", "jacket", "jackets",
+    "coat", "coats", "blazer", "parka", "jeans", "pant", "pants", "trouser",
+    "trousers", "short", "shorts", "skirt", "skirts", "legging", "leggings",
+    "bag", "bags", "backpack", "purse", "handbag", "tote", "wallet", "watch",
+    "watches", "belt", "belts", "scarf", "hat", "cap", "sunglasses", "jewelry",
+    "necklace", "earring", "earrings", "ring", "socks", "glove", "gloves",
+    "running", "summer", "winter", "spring", "fall", "pastel", "formal", "casual",
+    "red", "blue", "green", "black", "white", "pink", "purple", "yellow", "orange",
+    "brown", "gray", "grey", "gold", "silver", "beige", "navy", "light", "dark",
+    "long", "short", "slim", "skinny", "wide", "cotton", "leather", "denim",
+})
+
+
+def _looks_like_named_product(search_query: str) -> bool:
+    """A specific name beside a generic category should bypass the source-choice prompt."""
+    words = [word.lower().strip("-") for word in search_query.split() if word.strip("-")]
+    return len(words) >= 2 and any(word not in _GENERIC_PRODUCT_WORDS for word in words)
 
 
 class RouterConstraints(BaseModel):
@@ -170,6 +193,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     memory_then_search = False
     if decision.route in {"clarify", "smalltalk", "search", "recommend", "remember"}:
         statements = memory_rules.extract(message)
+        read_request = memory_rules.extract_read_request(message)
         if statements:
             if memory_rules.is_request(message) and decision.route in {"search", "recommend"}:
                 memory_then_search = True
@@ -179,7 +203,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
                     update={"route": "remember", "rationale": "states a preference"}
                 )
                 source = "memory_rules"
-        elif decision.route == "remember":
+        elif decision.route == "remember" and read_request is None:
             decision = decision.model_copy(update={"route": "clarify"})
 
     # A bare "first one" answering the cart agent's own question belongs to the cart, whatever
@@ -190,16 +214,48 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         )
         source = "cart_followup"
 
+    constraints = decision.constraints.to_dict()
+    # Dataset main_category values are broad (typically "AMAZON FASHION").
+    # Model-generated product labels such as "running shoes" are search terms,
+    # not exact database category values, so never apply them as a hard filter.
+    constraints.pop("category", None)
+
+    # Refinements operate on candidates already shown in this conversation.
+    # With previous candidates, bypass catalog and web; without them, search normally.
+    refinement = extract_refinement(message)
+    previous_candidates = state.get("previous_candidates") or []
+    search_override: dict[str, Any] | None = None
+    if refinement:
+        search_override = {
+            "query": decision.search_query,
+            "constraints": dict(constraints),
+            "refinement": refinement,
+            "fallback": not bool(previous_candidates),
+        }
+        previous_turn = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
+        previous_turn_route = (previous_turn or {}).get("route")
+        target_route = "web" if previous_turn_route == "web" else "search"
+        # target_route = "web" if previous_turn_route == "web" and previous_candidates else "search"
+        decision = decision.model_copy(update={"route": target_route})
+        # decision = decision.model_copy(update={"route": "search"})
+        source = "previous_results_refinement" if previous_candidates else "refinement_fallback"
+
     # Where to look: a plain product search can be answered from the catalog or the live web,
     # and the shopper decides. A choice already made (in the message, or by the previous turn
     # of this conversation) is not asked again.
     choices: list[dict[str, str]] = []
-    if decision.route == "search" and deps.search_web is not None:
+    if (
+        decision.route == "search"
+        and deps.search_web is not None
+        and refinement is None
+    ):
         previous = next((m for m in reversed(history) if m.get("role") == "assistant"), None)
         previous_route = (previous or {}).get("route")
         if mentions_web_source(message):
             decision = decision.model_copy(update={"route": "web"})
         elif mentions_catalog_source(message):
+            pass
+        elif _looks_like_named_product(decision.search_query):
             pass
         elif is_follow_up(message) and previous_route in {"search", "web", "recommend"}:
             if previous_route == "web":
@@ -214,12 +270,6 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
                 update={"route": "ask_source", "rationale": "asking where to search"}
             )
             source = "ask_source"
-
-    constraints = decision.constraints.to_dict()
-    # Dataset main_category values are broad (typically "AMAZON FASHION").
-    # Model-generated product labels such as "running shoes" are search terms,
-    # not exact database category values, so never apply them as a hard filter.
-    constraints.pop("category", None)
 
     # Memory: a stored budget or rating floor fills in only what the user did not say this
     # turn, and only for routes that search. An explicit request always wins.
@@ -247,6 +297,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         "choices": choices,
         "search_query": decision.search_query,
         "constraints": constraints,
+        "search_override": search_override,
         "router_rationale": decision.rationale,
         "trace": trace.finish(message=f"routed to {decision.route}"),
         "degraded": degraded,

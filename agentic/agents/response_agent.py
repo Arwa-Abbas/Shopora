@@ -88,17 +88,55 @@ def _clip(title: Any, limit: int = 90) -> str:
 
 def _template_search_reply(state: ShoppingState) -> str:
     candidates = state.get("candidates", []) or []
-    constraints = state.get("constraints", {}) or {}
     query = effective_search(state)[0] or "your request"
+    override = state.get("search_override") or {}
+    refinement = override.get("refinement")
+
+    if override.get("fallback"):
+        prefix = "There were no previous results to refine, so I searched the catalog."
+        if not candidates:
+            return f"{prefix} Nothing in the catalog matched \"{query}\"."
+        total = state.get("candidate_total", len(candidates))
+        lead = f"{prefix} Found {total:,} matches for \"{query}\"; here are the top {len(candidates)}."
+        lines = "\n".join(
+            f"- **{_clip(c.get('title', 'Untitled'))}** — {_price_text(c)} ({_rating_text(c)})"
+            for c in candidates[:3]
+        )
+        return f"{lead}\n\n{lines}"
+
+    if refinement:
+        previous = state.get("previous_candidates", []) or []
+        numeric_key = "historical_price" if refinement.startswith("price") else "average_rating"
+        usable = [
+            item for item in previous
+            if isinstance(item.get(numeric_key), int | float)
+        ]
+        reverse = refinement in {"price_desc", "rating_desc"}
+        candidates = sorted(
+            usable,
+            key=lambda item: float(item[numeric_key]),
+            reverse=reverse,
+        )
+        if not candidates:
+            return "Nothing in the previous results matched that refinement. You can search again for a different set of results."
+        lead = "Refined the previous results: " + (
+            "most expensive first."
+            if refinement == "price_desc"
+            else "highest rated first."
+            if refinement == "rating_desc"
+            else "lowest price first."
+        )
+        lines = "\n".join(
+            f"- **{_clip(c.get('title', 'Untitled'))}** — {_price_text(c)} ({_rating_text(c)})"
+            for c in candidates[:3]
+        )
+        return f"{lead}\n\n{lines}"
 
     if not candidates:
-        relaxable = []
-        if constraints.get("max_price") is not None:
-            relaxable.append("raising the budget")
-        if constraints.get("min_rating") is not None:
-            relaxable.append("lowering the rating filter")
-        suggestion = f" Try {' or '.join(relaxable)}." if relaxable else " Try different wording."
-        return f'Nothing in the catalog matched "{query}".{suggestion}'
+        return (
+            f'I couldn\'t find anything called "{query}" in the catalog. '
+            "I can search the web for it, or you can try a different name."
+        )
 
     total = state.get("candidate_total", len(candidates))
     lead = f'Found {total:,} matches for "{query}"; here are the top {len(candidates)}.'
@@ -246,6 +284,40 @@ def _comparison_reply(state: ShoppingState) -> str:
 def _memory_reply(state: ShoppingState) -> str:
     outcome = state.get("memory_outcome") or {}
     status = outcome.get("status")
+    if outcome.get("read"):
+        if status == "sign_in":
+            return "Sign in to view the preferences stored in your profile."
+        preferences = outcome.get("preferences") or {}
+        labels = {
+            "sizes": "your size",
+            "colors": "your favourite colours",
+            "avoid": "things you avoid",
+            "style_notes": "your style",
+            "max_price": "your budget",
+            "min_rating": "your rating floor",
+        }
+        lines: list[str] = []
+        for key in outcome.get("keys") or []:
+            value = preferences.get(key)
+            if value is None or value == []:
+                continue
+            if key == "sizes":
+                lines.append(f"Your size is {', '.join(value)}.")
+            elif key == "colors":
+                lines.append(f"Your favourite colours are {', '.join(value)}.")
+            elif key == "avoid":
+                lines.append(f"You avoid {', '.join(value)}.")
+            elif key == "style_notes":
+                lines.append(f"Your style is {value}.")
+            elif key == "max_price":
+                lines.append(f"Your budget is ${float(value):,.0f}.")
+            elif key == "min_rating":
+                lines.append(f"Your rating floor is {float(value):g}+ stars.")
+        if lines:
+            return "\n".join(lines)
+        labels_text = " and ".join(labels[key] for key in (outcome.get("keys") or []) if key in labels)
+        subject = labels_text or "your preferences"
+        return f"I don't have {subject} stored yet. Tell me one to save it to your profile."
     if status == "sign_in":
         return "Sign in and I can remember that for you. Preferences are saved to your account."
     if status in {"saved", "forgot"}:
@@ -301,6 +373,30 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     route = state.get("route", "clarify")
     trace = NodeTrace(run_id=run_id, node=NODE, agent=AGENT)
 
+    override = state.get("search_override") or {}
+    refinement_candidates: list[dict[str, Any]] | None = None
+    refinement_total: int | None = None
+    if route in {"search", "web"} and override.get("refinement") and not override.get("fallback"):
+        previous = state.get("previous_candidates", []) or []
+        numeric_key = (
+            "historical_price"
+            if str(override["refinement"]).startswith("price")
+            else "average_rating"
+        )
+        usable = [
+            item for item in previous
+            if isinstance(item.get(numeric_key), int | float)
+        ]
+        reverse = override["refinement"] in {"price_desc", "rating_desc"}
+        refinement_candidates = sorted(
+            usable,
+            key=lambda item: float(item[numeric_key]),
+            reverse=reverse,
+        )
+        refinement_total = len(refinement_candidates)
+        state["candidates"] = refinement_candidates
+        state["candidate_total"] = refinement_total
+
     reply = _deterministic_reply(state)
     degraded: list[str] = []
 
@@ -315,7 +411,7 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
 
     # Only the search route benefits from generated prose; the other routes are
     # fixed, safe copy and must not drift between runs.
-    if deps.provider is not None and route == "search":
+    if deps.provider is not None and route == "search" and (state.get("candidates") or []):
         spec = load_prompt("response")
         trace.add("llm_called", data={"model": deps.provider.model, "prompt": spec.name})
         try:
@@ -347,4 +443,9 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
         "reply": reply,
         "trace": trace.finish(message=f"replied for route {route}"),
         "degraded": degraded,
+        **(
+            {"candidates": refinement_candidates, "candidate_total": refinement_total}
+            if refinement_candidates is not None and refinement_total is not None
+            else {}
+        ),
     }
