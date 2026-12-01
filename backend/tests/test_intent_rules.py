@@ -64,6 +64,18 @@ def test_cart_intent_beats_product_words() -> None:
     assert classify("add these shoes to my cart").route == "cart"
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "what are my favourite colors",
+        "what size do I wear",
+        "what's my budget",
+    ],
+)
+def test_stored_preference_questions_use_remember_route(message: str) -> None:
+    assert classify(message).route == "remember"
+
+
 def test_search_decision_carries_query_and_constraints() -> None:
     decision = classify("running shoes under 60")
     assert decision.route == "search"
@@ -82,3 +94,22 @@ def test_elliptical_follow_up_reuses_previous_search() -> None:
     assert decision.route == "search"
     assert decision.search_query == "running shoes"
     assert decision.constraints["max_price"] == 60.0
+
+
+@pytest.mark.parametrize(
+    ("message", "sort"),
+    [
+        ("cheaper ones", "price_asc"),
+        ("lower price please", "price_asc"),
+        ("more expensive", "price_desc"),
+        ("higher rating please", "rating_desc"),
+        ("best rated", "rating_desc"),
+        ("thanks", None),
+    ],
+)
+def test_result_refinement_phrases_are_not_smalltalk(message: str, sort: str | None) -> None:
+    from agentic.agents.intent_rules import extract_refinement
+
+    assert extract_refinement(message) == sort
+    if sort is not None:
+        assert classify(message).route == "search"

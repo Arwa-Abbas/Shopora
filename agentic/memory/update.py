@@ -25,7 +25,35 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     """Memory node: stated preferences -> stored preferences."""
     trace = NodeTrace(run_id=state.get("run_id", ""), node=NODE, agent=AGENT)
     user_id = state.get("user_id")
-    statements = memory_rules.extract(state.get("message", ""))
+    message = state.get("message", "")
+    read_request = memory_rules.extract_read_request(message)
+
+    if read_request:
+        if not user_id or deps.memory is None:
+            return {
+                "memory_outcome": {
+                    "status": "sign_in",
+                    "read": True,
+                    "keys": list(read_request.keys),
+                },
+                "trace": trace.finish(message="signed-out preference read; sign-in required"),
+            }
+        try:
+            preferences = deps.memory.get(user_id)
+        except MemoryToolError:
+            preferences = {}
+        return {
+            "memory_outcome": {
+                "status": "read",
+                "read": True,
+                "keys": list(read_request.keys),
+                "preferences": preferences,
+            },
+            "preferences": preferences,
+            "trace": trace.finish(message="read requested stored preferences"),
+        }
+
+    statements = memory_rules.extract(message)
 
     if not user_id or deps.memory is None:
         return {

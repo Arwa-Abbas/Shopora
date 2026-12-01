@@ -182,3 +182,37 @@ def test_forget_sizes_reply_names_sizes() -> None:
     _turn("I wear size M", memory)
     state, _ = _turn("forget my sizes", memory)
     assert "forgot your sizes" in state["reply"]
+
+
+def test_read_favourite_colors_lists_only_stored_colors() -> None:
+    memory = FakeMemory()
+    _turn("I love black and navy", memory)
+    _turn("I wear size M", memory)
+
+    state, searches = _turn("what are my favourite colors", memory)
+
+    assert state["route"] == "remember"
+    assert searches == []
+    assert "black" in state["reply"]
+    assert "navy" in state["reply"]
+    assert "size" not in state["reply"].lower()
+    assert state["memory_outcome"]["status"] == "read"
+
+
+def test_read_missing_preference_says_so_and_offers_to_save() -> None:
+    memory = FakeMemory()
+    state, searches = _turn("what size do I wear", memory)
+
+    assert state["route"] == "remember"
+    assert searches == []
+    assert "don't have" in state["reply"].lower()
+    assert "save" in state["reply"].lower()
+
+
+def test_signed_out_preference_read_requires_sign_in() -> None:
+    memory = FakeMemory()
+    state, searches = _turn("what's my budget", memory, user_id=None)
+
+    assert state["route"] == "remember"
+    assert searches == []
+    assert "sign in" in state["reply"].lower()

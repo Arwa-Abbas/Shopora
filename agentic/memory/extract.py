@@ -121,6 +121,68 @@ _LABELS = {
 }
 
 
+@dataclass(frozen=True)
+class ReadRequest:
+    """Preference keys requested by a user asking about stored memory."""
+
+    keys: tuple[str, ...]
+
+
+_READ_COLORS = re.compile(
+    r"\b(?:what(?:'s|\s+is)\s+(?:my\s+)?favou?rite\s+colou?r|what\s+colou?rs?\s+(?:do\s+i\s+(?:like|prefer|love)|are\s+my\s+favou?rites?)|what\s+are\s+my\s+favou?rite\s+colou?rs)\b",
+    re.IGNORECASE,
+)
+_READ_SIZE = re.compile(
+    r"\b(?:what\s+(?:size|sizes)\s+(?:do\s+i\s+wear|am\s+i)|what(?:'s|\s+is)\s+my\s+(?:usual\s+)?size)\b",
+    re.IGNORECASE,
+)
+_READ_BUDGET = re.compile(
+    r"\b(?:what(?:'s|\s+is)\s+my\s+(?:usual\s+|typical\s+)?budget|what\s+budget\s+do\s+i\s+(?:have|usually\s+use)|how\s+much\s+do\s+i\s+(?:usually\s+)?spend)\b",
+    re.IGNORECASE,
+)
+_READ_AVOID = re.compile(
+    r"\b(?:what\s+(?:do\s+i\s+avoid|don't\s+i\s+like|do\s+i\s+dislike)|what\s+are\s+my\s+dislikes)\b",
+    re.IGNORECASE,
+)
+_READ_STYLE = re.compile(
+    r"\b(?:what(?:'s|\s+is)\s+my\s+style|what\s+style\s+do\s+i\s+(?:like|prefer|wear))\b",
+    re.IGNORECASE,
+)
+_READ_RATING = re.compile(
+    r"\b(?:what(?:'s|\s+is)\s+my\s+(?:rating\s+)?(?:minimum|floor)|what\s+rating\s+do\s+i\s+prefer)\b",
+    re.IGNORECASE,
+)
+_READ_ALL = re.compile(
+    r"\b(?:what\s+(?:are\s+)?my\s+(?:stored\s+)?preferences|what\s+do\s+you\s+(?:know|remember)\s+about\s+me)\b",
+    re.IGNORECASE,
+)
+
+
+def extract_read_request(message: str) -> ReadRequest | None:
+    """Identify a question about stored preferences and the keys it names."""
+    text = " ".join((message or "").split())
+    if not text:
+        return None
+
+    if _READ_ALL.search(text):
+        return ReadRequest(keys=tuple(_LABELS))
+
+    keys: list[str] = []
+    if _READ_COLORS.search(text):
+        keys.append("colors")
+    if _READ_SIZE.search(text):
+        keys.append("sizes")
+    if _READ_BUDGET.search(text):
+        keys.append("max_price")
+    if _READ_AVOID.search(text):
+        keys.append("avoid")
+    if _READ_STYLE.search(text):
+        keys.append("style_notes")
+    if _READ_RATING.search(text):
+        keys.append("min_rating")
+    return ReadRequest(keys=tuple(keys)) if keys else None
+
+
 def _normalise_size(raw: str) -> str:
     lowered = raw.lower()
     return _SIZE_WORDS.get(lowered, raw.upper())
