@@ -16,12 +16,12 @@ Generated 2026-12-02 08:54 UTC · catalog of 826,053 products · LLM enabled
 
 ## Langfuse LLM usage and cost
 
-| Route | Calls | Input tokens | Output tokens | Estimated cost (Langfuse) |
-|---|---|---|---|---|
-| cart | 6 | 3474 | 144 | not reported |
-| recommend | 7 | 9703 | 1156 | not reported |
-| search | 6 | 4540 | 424 | not reported |
-| **Total** | 19 | 17717 | 1724 | not reported |
+| Route | Calls | Input tokens | Output tokens |
+|---|---|---|---|
+| cart | 6 | 3474 | 144 |
+| recommend | 7 | 9703 | 1156 |
+| search | 6 | 4540 | 424 |
+| **Total** | 19 | 17717 | 1724 |
 
 ## 1. Retrieval relevance
 
