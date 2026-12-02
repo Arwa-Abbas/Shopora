@@ -318,9 +318,15 @@ def test_langfuse_is_disabled_when_keys_are_unset(monkeypatch) -> None:
     assert summary["calls"] == 0
 
 
-def _install_fake_langfuse(monkeypatch, observed: dict, metadata: dict | None = None) -> None:
+def _install_fake_langfuse(
+    monkeypatch,
+    observed: dict,
+    metadata: dict | None = None,
+    observation_pages: list | None = None,
+) -> None:
     import sys
     import types
+    from contextlib import contextmanager
 
     class FakeGeneration:
         def update(self, **kwargs):
@@ -341,6 +347,7 @@ def _install_fake_langfuse(monkeypatch, observed: dict, metadata: dict | None = 
             if "generation" in observed:
                 observed["generation"].setdefault("output", None)
             observed["update"] = kwargs
+            observed.setdefault("updates", []).append(kwargs)
 
         def end(self):
             observed["ended"] = True
@@ -349,13 +356,20 @@ def _install_fake_langfuse(monkeypatch, observed: dict, metadata: dict | None = 
             return self
 
         def __exit__(self, exc_type, exc_value, traceback):
+            observed["ended"] = True
             return False
 
     class FakeClient:
         def __init__(self):
+            def get_many(**kwargs):
+                observed.setdefault("queries", []).append(kwargs)
+                if observation_pages:
+                    return observation_pages.pop(0)
+                return types.SimpleNamespace(data=[], meta=types.SimpleNamespace(cursor=None))
+
             self.api = types.SimpleNamespace(
                 observations=types.SimpleNamespace(
-                    get_many=lambda **kwargs: types.SimpleNamespace(data=[]),
+                    get_many=get_many,
                 ),
             )
 
@@ -364,31 +378,25 @@ def _install_fake_langfuse(monkeypatch, observed: dict, metadata: dict | None = 
             return FakeGeneration()
 
         def start_as_current_observation(self, **kwargs):
-            input_value = kwargs.get("input")
-            if isinstance(input_value, dict) and "system" in input_value and "user" in input_value:
-                observed["generation"] = {
-                    **kwargs,
-                    "input": {
-                        "systemInstruction": {
-                            "parts": [{"text": input_value["system"]}],
-                        },
-                        "contents": [
-                            {"parts": [{"text": input_value["user"]}]},
-                        ],
-                    },
-                    "output": None,
-                }
-            else:
-                observed["generation"] = {**kwargs, "input": None, "output": None}
+            observed["generation"] = kwargs
+            observed.setdefault("observations", []).append(kwargs)
             return FakeGeneration()
 
         def flush(self):
             observed["flushed"] = True
 
+    @contextmanager
+    def fake_propagate_attributes(**kwargs):
+        observed.setdefault("propagated", []).append(kwargs)
+        yield
+
     monkeypatch.setitem(
         sys.modules,
         "langfuse",
-        types.SimpleNamespace(get_client=lambda: FakeClient()),
+        types.SimpleNamespace(
+            get_client=lambda: FakeClient(),
+            propagate_attributes=fake_propagate_attributes,
+        ),
     )
 
 
@@ -478,3 +486,92 @@ def test_langfuse_capture_content_is_explicit(monkeypatch) -> None:
     )
     assert observed["generation"]["input"]["contents"][0]["parts"][0]["text"] == "visible-user"
     assert observed["update"]["output"]["candidates"][0]["content"]["parts"][0]["text"] == "answer"
+
+
+@pytest.mark.parametrize("capture_content", [False, True])
+def test_langfuse_turn_propagates_session_and_privacy(monkeypatch, capture_content) -> None:
+    from agentic.models import gemini as gem
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    if capture_content:
+        monkeypatch.setenv("LANGFUSE_CAPTURE_CONTENT", "true")
+    else:
+        monkeypatch.delenv("LANGFUSE_CAPTURE_CONTENT", raising=False)
+
+    observed = {}
+    _install_fake_langfuse(monkeypatch, observed)
+    provider = gem.GeminiProvider(api_key="k", model="primary")
+
+    with provider.trace_turn(
+        run_id="run-1",
+        session_id="session-1",
+        user_id="user-1",
+        message="private request",
+    ) as observation:
+        provider.update_trace_turn_output(
+            observation,
+            {"reply": "private reply", "route": "search"},
+        )
+
+    assert observed["observations"][0]["name"] == "shopora-chat-turn"
+    if capture_content:
+        assert observed["observations"][0]["input"] == {"message": "private request"}
+        assert observed["updates"][0]["output"] == {
+            "reply": "private reply",
+            "route": "search",
+            "pending_approval": False,
+        }
+    else:
+        assert observed["observations"][0]["input"] is None
+        assert observed.get("updates", []) == []
+    assert observed["propagated"] == [
+        {
+            "session_id": "session-1",
+            "metadata": {"run_id": "run-1"},
+            "user_id": "user-1",
+            "version": "0.1.0",
+            "trace_name": "shopora-chat-turn",
+        }
+    ]
+
+
+def test_langfuse_cost_summary_uses_bounded_paginated_v2_observations(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from agentic.models import gemini as gem
+
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-test")
+    pages = [
+        SimpleNamespace(
+            data=[
+                SimpleNamespace(
+                    metadata={"run_id": "evaluation-1", "route": "search"},
+                    total_cost="0.125",
+                )
+            ],
+            meta=SimpleNamespace(cursor="page-2"),
+        ),
+        SimpleNamespace(
+            data=[
+                SimpleNamespace(
+                    metadata={"run_id": "evaluation-2", "route": "search"},
+                    total_cost="0.25",
+                )
+            ],
+            meta=SimpleNamespace(cursor=None),
+        ),
+    ]
+    observed = {}
+    _install_fake_langfuse(monkeypatch, observed, observation_pages=pages)
+    provider = gem.GeminiProvider(api_key="k", model="primary")
+
+    summary = provider.langfuse_summary()
+
+    assert summary["routes"]["search"]["estimated_cost"] == 0.375
+    assert len(observed["queries"]) == 2
+    assert observed["queries"][0]["fields"] == "core,basic,usage"
+    assert observed["queries"][0]["from_start_time"] <= observed["queries"][0]["to_start_time"]
+    assert observed["queries"][0]["cursor"] is None
+    assert observed["queries"][1]["cursor"] == "page-2"

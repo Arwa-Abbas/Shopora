@@ -19,6 +19,9 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 from agentic.models.base import LLMError, LLMProvider, LLMResult, LLMUsage
@@ -90,7 +93,7 @@ class GeminiProvider(LLMProvider):
         }
         self._langfuse = None
         self._langfuse_calls: list[dict[str, Any]] = []
-        self._langfuse_started = time.time()
+        self._langfuse_started = datetime.now(UTC)
         self._langfuse_configured = bool(
             os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
             and os.getenv("LANGFUSE_SECRET_KEY", "").strip()
@@ -111,7 +114,58 @@ class GeminiProvider(LLMProvider):
         if agent:
             self._trace_context["agent"] = agent
 
-    
+    @staticmethod
+    def _capture_content_enabled() -> bool:
+        return (
+            os.getenv("LANGFUSE_CAPTURE_CONTENT", "").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
+
+    @contextmanager
+    def trace_turn(
+        self,
+        *,
+        run_id: str,
+        session_id: str,
+        user_id: str | None,
+        message: str,
+    ) -> Iterator[Any]:
+        """Create a root observation and propagate turn identity to its children."""
+        langfuse = self._get_langfuse()
+        if langfuse is None:
+            yield None
+            return
+
+        from langfuse import propagate_attributes
+
+        capture_content = self._capture_content_enabled()
+        with langfuse.start_as_current_observation(
+            as_type="span",
+            name="shopora-chat-turn",
+            input={"message": message} if capture_content else None,
+        ) as observation:
+            attributes: dict[str, Any] = {
+                "session_id": session_id,
+                "metadata": {"run_id": run_id},
+                "version": "0.1.0",
+                "trace_name": "shopora-chat-turn",
+            }
+            if user_id:
+                attributes["user_id"] = user_id
+            with propagate_attributes(**attributes):
+                yield observation
+
+    def update_trace_turn_output(self, observation: Any, state: dict[str, Any]) -> None:
+        if observation is None or not self._capture_content_enabled():
+            return
+        observation.update(
+            output={
+                "reply": state.get("reply"),
+                "route": state.get("route"),
+                "pending_approval": bool(state.get("pending_approval")),
+            }
+        )
+
     def _get_langfuse(self) -> Any | None:
         if not self._langfuse_configured:
             return None
@@ -172,13 +226,17 @@ class GeminiProvider(LLMProvider):
 
         client = self._get_langfuse()
         if client is not None:
-            try:
-                client.flush()
+            client.flush()
+            cursor = None
+            end_time = datetime.now(UTC)
+            while True:
                 observations = client.api.observations.get_many(
+                    from_start_time=self._langfuse_started,
+                    to_start_time=end_time,
+                    fields="core,basic,usage",
                     limit=1000,
-                    from_start_time=None,
+                    cursor=cursor,
                 )
-                costs: dict[str, float] = {}
                 for observation in getattr(observations, "data", []) or []:
                     metadata = getattr(observation, "metadata", {}) or {}
                     if isinstance(metadata, str):
@@ -194,21 +252,27 @@ class GeminiProvider(LLMProvider):
                     run_id = str(metadata.get("run_id") or "") if isinstance(metadata, dict) else ""
                     if run_id and not run_id.startswith("evaluation-"):
                         continue
-                    cost = getattr(observation, "calculated_total_cost", None)
-                    if cost is None:
-                        cost_details = getattr(observation, "cost_details", {}) or {}
-                        if isinstance(cost_details, dict):
-                            cost = cost_details.get("total")
-                    if isinstance(cost, int | float):
-                        costs[route] = costs.get(route, 0.0) + float(cost)
-                for route, cost in costs.items():
-                    item = routes.setdefault(
-                        route,
-                        {"calls": 0, "input_tokens": 0, "output_tokens": 0, "estimated_cost": None},
-                    )
-                    item["estimated_cost"] = round(cost, 8)
-            except Exception:
-                pass
+                    cost = getattr(observation, "total_cost", None)
+                    if cost is not None:
+                        item = routes.setdefault(
+                            route,
+                            {
+                                "calls": 0,
+                                "input_tokens": 0,
+                                "output_tokens": 0,
+                                "estimated_cost": None,
+                            },
+                        )
+                        item["estimated_cost"] = (
+                            float(item["estimated_cost"] or 0) + float(cost)
+                        )
+                cursor = getattr(getattr(observations, "meta", None), "cursor", None)
+                if not cursor:
+                    break
+
+            for item in routes.values():
+                if item["estimated_cost"] is not None:
+                    item["estimated_cost"] = round(item["estimated_cost"], 8)
 
         total_calls = sum(int(item["calls"]) for item in routes.values())
         input_tokens = sum(int(item["input_tokens"]) for item in routes.values())
@@ -321,35 +385,17 @@ class GeminiProvider(LLMProvider):
         started = time.perf_counter()
         last_error: LLMError | None = None
         langfuse = self._get_langfuse()
-        generation = None
         agent = self._trace_context["agent"]
         if agent == "gemini":
             agent = self._trace_agent(payload)
-        trace_id = uuid.uuid5(
-            uuid.NAMESPACE_DNS,
-            str(self._trace_context["run_id"]),
-        ).hex
         metadata = {
             "run_id": self._trace_context["run_id"],
             "route": self._trace_context["route"],
             "agent": agent,
         }
-        capture_content = (
-            os.getenv("LANGFUSE_CAPTURE_CONTENT", "").strip().lower() in {"1", "true", "yes", "on"}
-        )
-        if langfuse is not None:
-            try:
-                generation = langfuse.start_observation(
-                    as_type="generation",
-                    name=f"gemini-{agent}",
-                    model=self.model,
-                    metadata=metadata,
-                    input=payload if capture_content else None,
-                    trace_context={"trace_id": trace_id},
-                )
-            except Exception:
-                generation = None
-        try:
+
+        def send() -> tuple[dict[str, Any], str, int, int]:
+            nonlocal last_error
             for index in range(self._active, len(self._candidates)):
                 model = self._candidates[index]
                 try:
@@ -377,49 +423,51 @@ class GeminiProvider(LLMProvider):
                         "output_tokens": output_tokens,
                     }
                 )
-                if generation is not None:
-                    try:
-                        generation.update(
-                            model=model,
-                            output=body if capture_content else None,
-                            usage_details={
-                                "input": input_tokens,
-                                "output": output_tokens,
-                                "total": input_tokens + output_tokens,
-                            },
-                            metadata=metadata,
-                        )
-                        generation.end()
-                    except Exception:
-                        pass
-                return body
-            error = LLMError(
+                return body, model, input_tokens, output_tokens
+            raise LLMError(
                 "No configured Gemini model could serve this request "
                 f"({', '.join(self._candidates)}). Last error: {last_error}"
             )
-            if generation is not None:
-                try:
-                    generation.update(
-                        level="ERROR",
-                        status_message=str(error),
-                        metadata=metadata,
-                    )
-                    generation.end()
-                except Exception:
-                    pass
-            raise error
-        except LLMError as exc:
-            if generation is not None:
-                try:
-                    generation.update(
-                        level="ERROR",
-                        status_message=str(exc),
-                        metadata=metadata,
-                    )
-                    generation.end()
-                except Exception:
-                    pass
-            raise
+
+        if langfuse is None:
+            body, _, _, _ = send()
+            return body
+
+        capture_content = self._capture_content_enabled()
+        with langfuse.start_as_current_observation(
+            as_type="generation",
+            name=f"gemini-{agent}",
+            model=self.model,
+            model_parameters={
+                "temperature": payload.get("generationConfig", {}).get("temperature", 0),
+                "max_output_tokens": payload.get("generationConfig", {}).get(
+                    "maxOutputTokens", 0
+                ),
+            },
+            metadata=metadata,
+            input=payload if capture_content else None,
+            output=None,
+        ) as generation:
+            try:
+                body, model, input_tokens, output_tokens = send()
+            except LLMError as exc:
+                generation.update(
+                    level="ERROR",
+                    status_message=str(exc),
+                    metadata=metadata,
+                )
+                raise
+            generation.update(
+                model=model,
+                output=body if capture_content else None,
+                usage_details={
+                    "input": input_tokens,
+                    "output": output_tokens,
+                    "total": input_tokens + output_tokens,
+                },
+                metadata=metadata,
+            )
+        return body
 
     @staticmethod
     def _first_text(body: dict[str, Any]) -> str:
@@ -470,65 +518,13 @@ class GeminiProvider(LLMProvider):
             temperature=temperature,
             max_output_tokens=max_output_tokens,
         )
-
-        langfuse = self._get_langfuse()
-
-        if langfuse is None:
-            body = self._post(payload)
-
-            return LLMResult(
-                text=self._first_text(body),
-                usage=self._usage(body),
-                provider=self.name,
-                model=self.model,
-            )
-
-        capture_content = (
-            os.getenv("LANGFUSE_CAPTURE_CONTENT", "false").strip().lower()
-            in {"true", "1", "yes"}
+        body = self._post(payload)
+        return LLMResult(
+            text=self._first_text(body),
+            usage=self._usage(body),
+            provider=self.name,
+            model=self.model,
         )
-
-        observation_kwargs = {
-            "as_type": "generation",
-            "name": "gemini.generate_text",
-            "model": self.model,
-            "model_parameters": {
-                "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
-            },
-        }
-
-        if capture_content:
-            observation_kwargs["input"] = {
-                "system": system,
-                "user": user,
-            }
-
-        with langfuse.start_as_current_observation(
-            **observation_kwargs
-        ) as generation:
-            body = self._post(payload)
-
-            result = LLMResult(
-                text=self._first_text(body),
-                usage=self._usage(body),
-                provider=self.name,
-                model=self.model,
-            )
-
-            update_kwargs = {
-                "usage_details": {
-                    "input": result.usage.input_tokens,
-                    "output": result.usage.output_tokens,
-                },
-            }
-
-            if capture_content:
-                update_kwargs["output"] = result.text
-
-            generation.update(**update_kwargs)
-
-        return result
 
     def generate_json(
         self,

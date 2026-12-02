@@ -4,11 +4,12 @@ Dependency injection lets these exercise real LangGraph execution, real
 routing and real trace emission without a database, a provider or a network.
 """
 
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
-from agentic.agents import search_critic_agent
+from agentic.agents import router_agent, search_critic_agent
 from agentic.models.base import LLMError, LLMResult
 from agentic.tools.registry import AgentDeps
 from agentic.workflows.shopping import run_turn
@@ -359,6 +360,63 @@ def test_router_uses_the_llm_decision_when_a_provider_is_configured() -> None:
     assert "llm_succeeded" in event_types(state)
 
 
+@pytest.mark.parametrize(
+    ("message", "expected_route"),
+    [
+        ("show me sneakers", "search"),
+        ("add this to my cart", "cart"),
+    ],
+)
+def test_router_skips_llm_for_clear_intents(message: str, expected_route: str) -> None:
+    provider = StubProvider(
+        json_payload={
+            "route": "recommend",
+            "search_query": "shoes",
+            "constraints": {},
+            "rationale": "unused",
+        }
+    )
+    out = router_agent.run(
+        {"run_id": "clear-intent", "message": message, "history": []},
+        AgentDeps(search_catalog=fake_search(), provider=provider),
+    )
+
+    assert provider.json_calls == 0
+    assert out["route"] == expected_route
+
+
+def test_run_turn_wraps_provider_trace_with_chat_context() -> None:
+    provider = StubProvider()
+    observed = {}
+
+    @contextmanager
+    def trace_turn(**kwargs):
+        observed["context"] = kwargs
+        yield "root-observation"
+
+    def update_trace_turn_output(observation, state):
+        observed["output"] = (observation, state.get("reply"), state.get("route"))
+
+    provider.trace_turn = trace_turn
+    provider.update_trace_turn_output = update_trace_turn_output
+    state = run_turn(
+        AgentDeps(search_catalog=fake_search(), provider=provider),
+        message="show me sneakers",
+        session_id="trace-session",
+        user_id="trace-user",
+        run_id="trace-run",
+    )
+
+    assert observed["context"] == {
+        "run_id": "trace-run",
+        "session_id": "trace-session",
+        "user_id": "trace-user",
+        "message": "show me sneakers",
+    }
+    assert observed["output"] == ("root-observation", "Generated reply.", "search")
+    assert state["route"] == "search"
+
+
 def test_model_product_label_does_not_become_an_exact_category_filter() -> None:
     provider = StubProvider(
         json_payload={
@@ -371,7 +429,7 @@ def test_model_product_label_does_not_become_an_exact_category_filter() -> None:
     search = fake_search()
     state = run_turn(
         AgentDeps(search_catalog=search, provider=provider),
-        message="Find running shoes under $60 with good reviews",
+        message="I need something",
         session_id="category-regression",
     )
 
@@ -384,9 +442,9 @@ def test_provider_failure_falls_back_to_deterministic_routing() -> None:
     provider = StubProvider(fail=True)
     deps = AgentDeps(search_catalog=fake_search(), provider=provider, max_results=5)
 
-    state = run_turn(deps, message="running shoes under $40", session_id="s9")
+    state = run_turn(deps, message="what should I look for", session_id="s9")
 
-    assert state["route"] == "search"  # rules still routed it
+    assert state["route"] == "clarify"  # rules still routed it
     assert "router_llm_fallback" in state["degraded"]
     assert "llm_failed" in event_types(state)
     assert state["reply"]
@@ -410,7 +468,7 @@ def test_unusable_llm_output_never_passes_silently(payload) -> None:
     provider = StubProvider(json_payload=payload)
     deps = AgentDeps(search_catalog=fake_search(), provider=provider, max_results=5)
 
-    state = run_turn(deps, message="running shoes under $40", session_id="s10")
+    state = run_turn(deps, message="what should I look for", session_id="s10")
 
     assert state["degraded"], "unusable router output was accepted without a marker"
     assert set(state["degraded"]) & {"router_llm_fallback", "router_llm_repaired"}

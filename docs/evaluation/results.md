@@ -1,27 +1,27 @@
 # Evaluation results
 
-Generated 2026-11-30 23:01 UTC · catalog of 826,053 products · LLM enabled
+Generated 2026-12-02 08:54 UTC · catalog of 826,053 products · LLM enabled
 
 ## Summary against the proposal's criteria
 
 | Criterion | Result |
 |---|---|
 | Product retrieval relevance | Precision@5 98.3%, Recall@5 (capped) 98.3% |
-| Recommendation quality | 100.0% of 25 picks satisfy every stated constraint |
-| Routing accuracy | route 100.0%, route and agents 100.0% (0 over-activations) |
+| Recommendation quality | 100.0% of 30 picks satisfy every stated constraint |
+| Routing accuracy | route 100.0%, route and agents 96.5% (0 over-activations) |
 | Tool execution accuracy | 100.0% (17 MCP calls) |
 | Memory consistency | 100.0% of 13 checks |
-| Task completion rate | 90.0% of 10 tasks |
-| Response time | search p50 1929.9 ms, recommend p50 2128.5 ms (enabled) |
+| Task completion rate | 100.0% of 10 tasks |
+| Response time | search p50 2796.8 ms, recommend p50 2454.5 ms (enabled) |
 
 ## Langfuse LLM usage and cost
 
 | Route | Calls | Input tokens | Output tokens | Estimated cost (Langfuse) |
 |---|---|---|---|---|
-| compare | 1 | 493 | 86 | not reported |
-| recommend | 12 | 15624 | 1922 | not reported |
-| search | 2 | 1484 | 149 | not reported |
-| **Total** | 15 | 17601 | 2157 | not reported |
+| cart | 1 | 579 | 24 | not reported |
+| recommend | 7 | 9703 | 1156 | not reported |
+| search | 1 | 755 | 74 | not reported |
+| **Total** | 9 | 11037 | 1254 | not reported |
 
 ## 1. Retrieval relevance
 
@@ -51,7 +51,7 @@ Path: Catalog agent -> MCP search_products (lexical full-text search). Relevance
 | Which watch band should I buy under $15 from the catalog? | 5 | 0 |
 | What jeans do you recommend rated 4 stars or more from the catalog? | 5 | 0 |
 | Which bag should I buy under $30 rated 4 stars or more from the catalog? | 5 | 0 |
-| Which shirt should I buy from the catalog? (stored budget $30) | 0 | no picks (nothing fit) |
+| Which shirt should I buy from the catalog? (stored budget $30) | 5 | 0 |
 
 ## 3. Routing accuracy
 
@@ -67,6 +67,10 @@ Router: Gemini + rule fallback. A case is fully correct only when the route is r
 | search | 100.0% |
 | smalltalk | 100.0% |
 | web | 100.0% |
+
+Misses:
+
+- "cheaper ones": expected `search`, got `search`, missing agents ['catalog']
 
 ## 4. Tool execution accuracy
 
@@ -115,7 +119,7 @@ Valid calls succeeded: 100.0%. Invalid calls refused cleanly: 100.0%. Tools exer
 | Task | Result |
 |---|---|
 | Search the catalog | completed |
-| Recommend with budget and review analysis | FAILED · 0 picks |
+| Recommend with budget and review analysis | completed |
 | Compare two shown products | completed |
 | Cart: change is proposed and the run pauses | completed |
 | Cart: nothing changes before approval | completed |
@@ -132,14 +136,14 @@ LLM: enabled. Wall time per chat turn including database access.
 
 | Route | Turns | Mean | p50 | p95 | Max |
 |---|---|---|---|---|---|
-| search | 9 | 1950.3 ms | 1929.9 ms | 2892.0 ms | 2892.0 ms |
-| recommend | 9 | 2310.2 ms | 2128.5 ms | 3519.6 ms | 3519.6 ms |
+| search | 9 | 4348.9 ms | 2796.8 ms | 11101.5 ms | 11101.5 ms |
+| recommend | 9 | 2682.2 ms | 2454.5 ms | 3814.7 ms | 3814.7 ms |
 
 Mean time per agent:
 
 - budget: 0.1 ms
-- catalog: 429.3 ms
-- recommendation: 965.0 ms
-- response: 351.7 ms
-- review: 5.9 ms
-- router: 845.9 ms
+- catalog: 542.3 ms
+- recommendation: 1095.1 ms
+- response: 800.9 ms
+- review: 7.0 ms
+- router: 1600.3 ms

@@ -41,6 +41,7 @@ Dependencies are injected at build time so the graph performs no I/O of its own.
 from __future__ import annotations
 
 import uuid
+from contextlib import nullcontext
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -318,14 +319,29 @@ def run_turn(
     ]
 
     thread = thread_id_for(session_id, identifier)
-    final: ShoppingState = graph.invoke(state, config={"configurable": {"thread_id": thread}})
+    trace_turn = getattr(deps.provider, "trace_turn", None)
+    trace_context = (
+        trace_turn(
+            run_id=identifier,
+            session_id=session_id,
+            user_id=user_id,
+            message=message,
+        )
+        if callable(trace_turn)
+        else nullcontext(None)
+    )
+    with trace_context as observation:
+        final: ShoppingState = graph.invoke(state, config={"configurable": {"thread_id": thread}})
+        update_trace_output = getattr(deps.provider, "update_trace_turn_output", None)
+        if callable(update_trace_output):
+            update_trace_output(observation, final)
 
-    if final.get("pending_approval"):
+        if final.get("pending_approval"):
+            return final
+
+        final["trace"] = list(final.get("trace", [])) + [_run_completed(identifier, final)]
+        _release(checkpointer, thread)
         return final
-
-    final["trace"] = list(final.get("trace", [])) + [_run_completed(identifier, final)]
-    _release(checkpointer, thread)
-    return final
 
 
 def resume_turn(
