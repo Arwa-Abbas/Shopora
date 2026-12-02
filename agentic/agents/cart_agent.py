@@ -94,6 +94,13 @@ def interpret_with_model(
     }
     trace.add("llm_called", data={"model": deps.provider.model, "prompt": spec.name})
     try:
+        set_trace_context = getattr(deps.provider, "set_trace_context", None)
+        if set_trace_context is not None:
+            set_trace_context(
+                run_id=state.get("run_id"),
+                route=state.get("route"),
+                agent="cart_interpreter",
+            )
         raw = deps.provider.generate_json(
             system=spec.system_text(),
             user=json.dumps(payload, ensure_ascii=False),

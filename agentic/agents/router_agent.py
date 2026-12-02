@@ -138,6 +138,25 @@ def _from_rules(rule: RuleDecision) -> RouterDecision:
     )
 
 
+def _needs_llm_assistance(rule: RuleDecision, message: str) -> bool:
+    if rule.route == "clarify":
+        return True
+    if rule.route == "smalltalk":
+        words = {word.strip(".,!?;:") for word in message.lower().split()}
+        shopping_signals = {
+            "anything",
+            "find",
+            "looking",
+            "need",
+            "shop",
+            "shopping",
+            "something",
+            "want",
+        }
+        return bool(words & shopping_signals)
+    return False
+
+
 def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     """Router node: message -> route + constraints."""
     run_id = state.get("run_id", "")
@@ -150,10 +169,13 @@ def run(state: ShoppingState, deps: AgentDeps) -> dict[str, Any]:
     degraded: list[str] = []
     source = "rules"
 
-    if deps.provider is not None:
+    if deps.provider is not None and _needs_llm_assistance(rule_decision, message):
         spec = load_prompt("router")
         trace.add("llm_called", data={"model": deps.provider.model, "prompt": spec.name})
         try:
+            set_trace_context = getattr(deps.provider, "set_trace_context", None)
+            if set_trace_context is not None:
+                set_trace_context(run_id=run_id, route=decision.route, agent="router")
             payload = deps.provider.generate_json(
                 system=spec.system_text(),
                 user=json.dumps(
