@@ -18,10 +18,10 @@ Generated 2026-12-02 08:54 UTC · catalog of 826,053 products · LLM enabled
 
 | Route | Calls | Input tokens | Output tokens | Estimated cost (Langfuse) |
 |---|---|---|---|---|
-| cart | 1 | 579 | 24 | not reported |
+| cart | 6 | 3474 | 144 | not reported |
 | recommend | 7 | 9703 | 1156 | not reported |
-| search | 1 | 755 | 74 | not reported |
-| **Total** | 9 | 11037 | 1254 | not reported |
+| search | 6 | 4540 | 424 | not reported |
+| **Total** | 19 | 17717 | 1724 | not reported |
 
 ## 1. Retrieval relevance
 
